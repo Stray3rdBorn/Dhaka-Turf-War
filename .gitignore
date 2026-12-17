@@ -1,0 +1,7 @@
+node_modules
+# built game files
+dist
+# Cloudflare's local scratch folder
+.wrangler
+.dev.vars*
+.env*

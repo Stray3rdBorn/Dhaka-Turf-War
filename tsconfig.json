@@ -1,0 +1,27 @@
+{
+  // rules for the TypeScript checker
+  "compilerOptions": {
+    // modern JavaScript is fine
+    "target": "ES2022",
+    // type names for browser and web request stuff
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    // modern import and export
+    "module": "ESNext",
+    // find imports the way Vite does
+    "moduleResolution": "Bundler",
+    // understand React markup
+    "jsx": "react-jsx",
+    // be picky and catch mistakes early
+    "strict": true,
+    // only check, Vite does the building
+    "noEmit": true,
+    // shout about variables nobody uses
+    "noUnusedLocals": true,
+    // skip checking other people's libraries
+    "skipLibCheck": true,
+    // knows about CSS imports
+    "types": ["vite/client"]
+  },
+  // folders to check
+  "include": ["src", "worker", "shared", "vite.config.ts"]
+}

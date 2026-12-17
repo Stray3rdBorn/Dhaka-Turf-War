@@ -1,0 +1,15 @@
+{
+  // the name the game gets on Cloudflare
+  "name": "dhaka-turf-war",
+  // locks server behaviour to this date so surprise changes stay away
+  "compatibility_date": "2026-12-15",
+  // where the server code starts
+  "main": "./worker/index.ts",
+  // settings for the files the browser downloads
+  "assets": {
+    // any unknown page just opens the game
+    "not_found_handling": "single-page-application",
+    // anything under /api goes to the server code first
+    "run_worker_first": ["/api/*"]
+  }
+}
