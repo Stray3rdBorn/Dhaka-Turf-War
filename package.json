@@ -11,7 +11,8 @@
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "npm run build && vite preview",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "map:build": "python tools/build_map.py"
   },
   "dependencies": {
     "@fontsource/bangers": "5.3.1",
