@@ -1,41 +1,52 @@
-// the pop up with exact numbers for the tapped area
+// the card with exact numbers for the tapped area
 
-// area data
-import { AREAS, BORDERS, type MapState } from '../shared/areas'
-// finds the middle of a block
-import { centre } from './geometry'
+// area names and who touches whom
+import { AREA_LIST, BORDER_LIST } from "../shared/mapGraph";
+// the box around each block, used to pick the top or bottom of the screen
+import { SHAPES, VIEW } from "../shared/mapGeometry";
+// the live map data shape
+import type { MapState } from "../shared/mapState";
 
 // what the card needs
 type Props = {
   // the tapped area
-  id: string
+  id: string;
   // current owners and bars
-  state: MapState
+  state: MapState;
   // closes the card
-  onClose: () => void
-}
+  onClose: () => void;
+};
+
+// finds the display name for an id
+const nameOf = (id: string) => AREA_LIST.find((area) => area.id === id)!.name;
 
 // the card
 export default function AreaCard({ id, state, onClose }: Props) {
-  // details of the tapped area
-  const area = AREAS.find((item) => item.id === id)!
-  // ids of everyone sharing an edge with it
-  const neighbours = BORDERS.filter((border) => border.a === id || border.b === id).map((border) =>
-    border.a === id ? border.b : border.a,
-  )
+  // ids of everyone sharing a border with this area
+  const neighbours = BORDER_LIST.filter(([a, b]) => a === id || b === id).map(
+    ([a, b]) => (a === id ? b : a),
+  );
+  // the vertical middle of the tapped block
+  const box = SHAPES.find((shape) => shape.id === id)!.box;
+  // southern blocks would hide under a bottom card, so it jumps to the top for them
+  const place = box[1] + box[3] / 2 > VIEW.height / 2 ? "top-14" : "bottom-3";
   // reads one bar, empty bars count as zero
-  const percent = (from: string, to: string) => state.bars.find((bar) => bar.from === from && bar.to === to)?.percent ?? 0
-
-  // southern areas would hide under a bottom card, so it jumps to the top for them
-  const place = centre(area.shape)[1] > 312 ? 'top-3' : 'bottom-3'
+  const percent = (from: string, to: string) =>
+    state.bars.find((bar) => bar.from === from && bar.to === to)?.percent ?? 0;
 
   return (
     // sits at whichever end of the screen leaves the block visible
-    <aside className={`${place} comic-box fixed inset-x-3 mx-auto max-h-[42vh] max-w-md overflow-y-auto rounded-xl p-4 font-comic text-ink`}>
+    <aside
+      className={`${place} comic-box fixed inset-x-3 mx-auto max-h-[40vh] max-w-md overflow-y-auto rounded-xl p-4 font-comic text-ink`}
+    >
       {/* title row */}
       <div className="flex items-center justify-between">
-        <h2 className="font-title text-3xl tracking-wide">{area.name}</h2>
-        <button type="button" onClick={onClose} className="comic-box rounded-lg px-3 py-1 font-title text-lg">
+        <h2 className="font-title text-3xl tracking-wide">{nameOf(id)}</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="comic-box rounded-lg px-3 py-1 font-title text-lg"
+        >
           Close
         </button>
       </div>
@@ -48,12 +59,12 @@ export default function AreaCard({ id, state, onClose }: Props) {
         {neighbours.map((other) => (
           // contents lets the three cells line up with the headings
           <div key={other} className="contents">
-            <span>{AREAS.find((item) => item.id === other)!.name}</span>
+            <span>{nameOf(other)}</span>
             <span className="text-right">{percent(other, id)}%</span>
             <span className="text-right">{percent(id, other)}%</span>
           </div>
         ))}
       </div>
     </aside>
-  )
+  );
 }
