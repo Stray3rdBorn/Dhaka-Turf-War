@@ -1,0 +1,56 @@
+/* bring in Tailwind */
+@import "tailwindcss";
+
+/* custom comic values, usable as class names */
+@theme {
+  /* headline font, used with font-title */
+  --font-title: "Bangers", sans-serif;
+  /* normal text font, used with font-comic */
+  --font-comic: "Comic Neue", sans-serif;
+  /* black outline colour, used with ink */
+  --color-ink: #151515;
+  /* warm paper colour, used with paper */
+  --color-paper: #fff6dc;
+}
+
+/* page background with comic print dots */
+body {
+  /* no gap around the page */
+  margin: 0;
+  /* sky blue base, the living sky comes later */
+  background-color: #7fd1ff;
+  /* tiny repeating dots */
+  background-image: radial-gradient(rgb(0 0 0 / 0.12) 1.5px, transparent 1.5px);
+  /* space between dots */
+  background-size: 12px 12px;
+}
+
+/* the thick outline and hard shadow used on every box */
+@utility comic-box {
+  /* black border */
+  border: 3px solid var(--color-ink);
+  /* solid shadow, no blur */
+  box-shadow: 5px 5px 0 var(--color-ink);
+  /* paper fill */
+  background-color: var(--color-paper);
+}
+
+/* blocks slide up smoothly when picked */
+.block {
+  /* animate the lift */
+  transition: transform 150ms ease-out;
+  /* show a hand pointer */
+  cursor: pointer;
+}
+
+/* keyboard focus: drop the giant default box */
+.block:focus-visible {
+  /* no rectangle around the shape */
+  outline: none;
+}
+
+/* and light up the name instead */
+.block:focus-visible text {
+  /* yellow letters show where the keyboard is */
+  fill: #ffe600;
+}
