@@ -1,0 +1,10 @@
+# safety rules the browser follows on every page
+/*
+  # only load stuff from this site
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  # stops the browser guessing file types
+  X-Content-Type-Options: nosniff
+  # keeps the full link private when someone leaves the site
+  Referrer-Policy: strict-origin-when-cross-origin
+  # the game never needs camera, mic or location
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
