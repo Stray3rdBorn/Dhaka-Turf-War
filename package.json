@@ -15,8 +15,8 @@
     "map:build": "python tools/build_map.py"
   },
   "dependencies": {
-    "@fontsource/bangers": "5.3.1",
-    "@fontsource/comic-neue": "5.3.1",
+    "@fontsource/cinzel": "5.3.1",
+    "@fontsource/inter": "5.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
