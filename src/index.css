@@ -47,8 +47,8 @@ body {
 @utility btn {
   /* thin gold edge */
   border: 1px solid rgb(201 165 77 / 0.7);
-  /* faint gold fill */
-  background-color: rgb(201 165 77 / 0.12);
+  /* stronger gold fill */
+  background-color: rgb(201 165 77 / 0.24);
   /* small smooth change on hover */
   transition: background-color 0.15s;
 }
@@ -56,7 +56,7 @@ body {
 /* button lights up under a finger or mouse */
 .btn:hover {
   /* stronger gold fill */
-  background-color: rgb(201 165 77 / 0.28);
+  background-color: rgb(201 165 77 / 0.36);
 }
 
 /* every map block can be tapped */

@@ -37,7 +37,7 @@ export default function AreaCard({ id, state, onClose }: Props) {
   return (
     // sits at whichever end of the screen leaves the block visible
     <aside
-      className={`${place} panel fixed inset-x-3 z-30 mx-auto max-h-[40vh] max-w-md overflow-y-auto rounded-xl p-4 font-body text-ink`}
+      className={`${place} fixed inset-x-3 z-30 mx-auto max-h-[40vh] max-w-md overflow-y-auto rounded-xl border border-amber-400 bg-white p-4 font-body text-amber-900 shadow-xl`}
     >
       {/* title row */}
       <div className="flex items-center justify-between">
