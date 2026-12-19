@@ -26,7 +26,7 @@ export default function SkyBand({ sky }: { sky: Sky }) {
     // sits behind everything and never catches taps
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 top-0 h-28 overflow-hidden"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       {/* the gradient itself */}
       <div
