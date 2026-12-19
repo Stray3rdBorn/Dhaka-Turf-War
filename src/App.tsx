@@ -29,7 +29,7 @@ const WEATHER_LABEL = {
   petals: "Breezy",
 };
 
-const MIN_ZOOM = 0.6;
+const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
 
 // the whole screen
@@ -41,7 +41,7 @@ export default function App() {
   // id of the tapped area
   const [selected, setSelected] = useState<string | null>(null);
   // zoom level applies only to the map content
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(0.5);
   // the scrolling box around the map
   const scroller = useRef<HTMLDivElement>(null);
   // hour in Dhaka plus the server's season and weather
@@ -54,7 +54,10 @@ export default function App() {
   const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor((hour % 1) * 60)).padStart(2, "0")}`;
   const adjustZoom = (amount: number) =>
     setZoom((current) =>
-      Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((current + amount) * 100) / 100)),
+      Math.min(
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, Math.round((current + amount) * 100) / 100),
+      ),
     );
 
   // Ctrl/Cmd + wheel zooms the map without zooming the browser page
@@ -148,7 +151,11 @@ export default function App() {
                 minWidth: `${640 * zoom}px`,
               }}
             >
-              <TurfMap state={state} selected={selected} onSelect={setSelected} />
+              <TurfMap
+                state={state}
+                selected={selected}
+                onSelect={setSelected}
+              />
             </div>
           )}
         </div>
@@ -162,7 +169,7 @@ export default function App() {
             aria-label="Zoom out"
             title="Zoom out"
             disabled={zoom <= MIN_ZOOM}
-            onClick={() => adjustZoom(-0.2)}
+            onClick={() => adjustZoom(-0.1)}
             className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
           >
             -
@@ -175,14 +182,14 @@ export default function App() {
             aria-label="Zoom in"
             title="Zoom in"
             disabled={zoom >= MAX_ZOOM}
-            onClick={() => adjustZoom(0.2)}
+            onClick={() => adjustZoom(0.1)}
             className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
           >
             +
           </button>
           <button
             type="button"
-            onClick={() => setZoom(1)}
+            onClick={() => setZoom(0.5)}
             className="btn h-10 rounded-lg px-2 text-xs font-semibold"
           >
             Reset
