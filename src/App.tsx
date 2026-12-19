@@ -106,7 +106,7 @@ export default function App() {
       {/* light wash and weather effects over everything */}
       <WeatherLayer sky={sky} weather={server.weather} still={still} />
       {/* title bar */}
-      <header className="relative z-10 px-4 pb-2 pt-4">
+      <header className="relative z-10 px-4 py-6">
         {/* keep the sky background within the header so the map starts below it */}
         <SkyBand sky={sky} />
         <div className="relative z-10 flex items-end justify-between gap-3">
@@ -162,7 +162,7 @@ export default function App() {
         <div
           role="group"
           aria-label="Map zoom controls"
-          className="absolute right-3 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-slate-950/90 p-1 text-ink shadow-lg"
+          className="absolute right-3 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-stone-950 p-1 text-ink shadow-lg"
         >
           <button
             type="button"
