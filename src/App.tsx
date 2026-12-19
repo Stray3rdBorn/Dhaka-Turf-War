@@ -100,28 +100,30 @@ export default function App() {
       className="relative flex h-dvh flex-col font-body text-ink"
       style={{ background: `linear-gradient(${sky.top}, ${sky.bottom})` }}
     >
-      {/* sky strip behind the title */}
-      <SkyBand sky={sky} />
       {/* light wash and weather effects over everything */}
       <WeatherLayer sky={sky} weather={server.weather} still={still} />
       {/* title bar */}
-      <header className="relative z-10 flex items-end justify-between gap-3 px-4 pb-2 pt-4">
-        <div>
-          <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
-            Dhaka Turf War
-          </h1>
-          {/* honest label so nobody mistakes these for real scores */}
-          <p className="text-xs opacity-80">Sample numbers. Tap an area.</p>
+      <header className="relative z-10 px-4 pb-2 pt-4">
+        {/* keep the sky background within the header so the map starts below it */}
+        <SkyBand sky={sky} />
+        <div className="relative z-10 flex items-end justify-between gap-3">
+          <div>
+            <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
+              Dhaka Turf War
+            </h1>
+            {/* honest label so nobody mistakes these for real scores */}
+            <p className="text-xs opacity-80">Sample numbers. Tap an area.</p>
+          </div>
+          {/* season, weather and Dhaka time */}
+          <p className="font-title text-right text-xs font-semibold tracking-wider">
+            {SEASONS[server.season]}{" "}
+            <span className="opacity-70">
+              ({SEASON_ENGLISH[server.season]})
+            </span>
+            <br />
+            {WEATHER_LABEL[server.weather]} · {clock}
+          </p>
         </div>
-        {/* season, weather and Dhaka time */}
-        <p className="font-title text-right text-xs font-semibold tracking-wider">
-          {SEASONS[server.season]}{" "}
-          <span className="opacity-70">
-            ({SEASON_ENGLISH[server.season]})
-          </span>
-          <br />
-          {WEATHER_LABEL[server.weather]} · {clock}
-        </p>
       </header>
       {/* only the map viewport scrolls and zooms */}
       <div className="relative min-h-0 flex-1">
@@ -153,7 +155,7 @@ export default function App() {
         <div
           role="group"
           aria-label="Map zoom controls"
-          className="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-slate-950/90 p-1 text-ink shadow-lg"
+          className="absolute right-3 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-slate-950/90 p-1 text-ink shadow-lg"
         >
           <button
             type="button"
