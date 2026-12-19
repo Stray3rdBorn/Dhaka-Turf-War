@@ -162,7 +162,7 @@ export default function App() {
         <div
           role="group"
           aria-label="Map zoom controls"
-          className="absolute right-3 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-stone-950 p-1 text-ink shadow-lg"
+          className="absolute right-5 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-stone-950 p-1 text-ink shadow-lg"
         >
           <button
             type="button"
