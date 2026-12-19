@@ -1,56 +1,78 @@
 /* bring in Tailwind */
 @import "tailwindcss";
 
-/* custom comic values, usable as class names */
+/* custom values, usable as class names, the colours are the daytime map look */
 @theme {
   /* headline font, used with font-title */
   --font-title: "Bangers", sans-serif;
   /* normal text font, used with font-comic */
   --font-comic: "Comic Neue", sans-serif;
-  /* black outline colour, used with ink */
-  --color-ink: #151515;
-  /* warm paper colour, used with paper */
-  --color-paper: #fff6dc;
+  /* dark text and outline colour, used with ink */
+  --color-ink: #1f2933;
+  /* warm paper colour for cards, used with paper */
+  --color-paper: #fbf8f1;
+  /* river and sea colour, used with water */
+  --color-water: #b9d4e4;
+  /* dry land around the city, used with land */
+  --color-land: #ece7dc;
+  /* thin edge lines on the surrounding land, used with land-edge */
+  --color-land-edge: #d8d1c1;
 }
 
-/* page background with comic print dots */
+/* page background matches the water so the map edges blend in */
 body {
   /* no gap around the page */
   margin: 0;
-  /* sky blue base, the living sky comes later */
-  background-color: #7fd1ff;
-  /* tiny repeating dots */
-  background-image: radial-gradient(rgb(0 0 0 / 0.12) 1.5px, transparent 1.5px);
-  /* space between dots */
-  background-size: 12px 12px;
+  /* river colour */
+  background-color: var(--color-water);
 }
 
-/* the thick outline and hard shadow used on every box */
+/* the box style used by cards and buttons */
 @utility comic-box {
-  /* black border */
-  border: 3px solid var(--color-ink);
-  /* solid shadow, no blur */
-  box-shadow: 5px 5px 0 var(--color-ink);
+  /* dark border */
+  border: 2px solid var(--color-ink);
+  /* hard shadow with no blur */
+  box-shadow: 3px 3px 0 var(--color-ink);
   /* paper fill */
   background-color: var(--color-paper);
 }
 
-/* blocks slide up smoothly when picked */
-.block {
-  /* animate the lift */
-  transition: transform 150ms ease-out;
+/* every map block can be tapped */
+.turf-block {
   /* show a hand pointer */
   cursor: pointer;
 }
 
-/* keyboard focus: drop the giant default box */
-.block:focus-visible {
-  /* no rectangle around the shape */
+/* keyboard focus: drop the default rectangle around the shape */
+.turf-block:focus-visible {
+  /* no rectangle */
   outline: none;
 }
 
 /* and light up the name instead */
-.block:focus-visible text {
+.turf-block:focus-visible text {
   /* yellow letters show where the keyboard is */
-  fill: #ffe600;
+  fill: #b45309;
+}
+
+/* area names drawn on the map */
+.map-label {
+  /* friendly readable font */
+  font-family: var(--font-comic);
+  /* bold so it holds up on small blocks */
+  font-weight: 700;
+  /* dark text */
+  fill: var(--color-ink);
+  /* white halo so the text reads on any block colour */
+  stroke: rgb(255 255 255 / 0.85);
+  /* halo thickness */
+  stroke-width: 2.4px;
+  /* halo goes behind the letters */
+  paint-order: stroke;
+  /* rounded halo corners */
+  stroke-linejoin: round;
+  /* taps go to the block, not the text */
+  pointer-events: none;
+  /* no accidental text selection while panning */
+  user-select: none;
 }
