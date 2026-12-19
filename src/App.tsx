@@ -8,6 +8,27 @@ import type { MapState } from "../shared/mapState";
 import TurfMap from "./TurfMap";
 import AreaCard from "./AreaCard";
 
+// sky pieces
+import SkyBand from "./SkyBand";
+import WeatherLayer from "./WeatherLayer";
+import { skyFor } from "./sky";
+import { useSky } from "./useSky";
+// season names for the title bar
+import { SEASONS, SEASON_ENGLISH } from "../shared/skyState";
+
+// words shown for each weather
+const WEATHER_LABEL = {
+  clear: "Clear",
+  haze: "Hazy",
+  storm: "Storm",
+  drizzle: "Drizzle",
+  rain: "Rain",
+  thunder: "Thunder",
+  clouds: "Cloudy",
+  fog: "Fog",
+  petals: "Breezy",
+};
+
 // the whole screen
 export default function App() {
   // map from the server, empty until it arrives
@@ -18,6 +39,14 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   // the scrolling box around the map
   const scroller = useRef<HTMLDivElement>(null);
+  // hour in Dhaka plus the server's season and weather
+  const { hour, sky: server } = useSky();
+  // colours and amounts for this hour and weather
+  const sky = skyFor(hour, server.weather);
+  // players who asked their device for less motion get no moving effects
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // clock text like 14:05
+  const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor((hour % 1) * 60)).padStart(2, "0")}`;
 
   // ask the server for the map once, when the screen opens
   useEffect(() => {
@@ -45,13 +74,32 @@ export default function App() {
   }, [state]);
 
   return (
-    // full phone height, stacked top to bottom
-    <main className="flex h-dvh flex-col font-comic text-ink">
+    <main
+      className="relative flex h-dvh flex-col font-body text-ink"
+      style={{ background: `linear-gradient(${sky.top}, ${sky.bottom})` }}
+    >
+      {/* sky strip behind the title */}
+      <SkyBand sky={sky} />
+      {/* light wash and weather effects over everything */}
+      <WeatherLayer sky={sky} weather={server.weather} still={still} />
       {/* title bar */}
-      <header className="flex items-baseline justify-between gap-3 px-4 py-2">
-        <h1 className="font-title text-3xl tracking-wider">Dhaka Turf War</h1>
-        {/* honest label so nobody mistakes these for real scores */}
-        <p className="text-sm">Sample numbers. Tap an area.</p>
+      <header className="relative z-10 flex items-end justify-between gap-3 px-4 pb-2 pt-4">
+        <div>
+          <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
+            Dhaka Turf War
+          </h1>
+          {/* honest label so nobody mistakes these for real scores */}
+          <p className="text-xs opacity-80">Sample numbers. Tap an area.</p>
+        </div>
+        {/* season, weather and Dhaka time */}
+        <p className="font-title text-right text-xs font-semibold tracking-wider">
+          {SEASONS[server.season]}{" "}
+          <span className="opacity-70">
+            ({SEASON_ENGLISH[server.season]})
+          </span>
+          <br />
+          {WEATHER_LABEL[server.weather]} · {clock}
+        </p>
       </header>
       {/* the map scrolls both ways on small screens, pinch zoom stays allowed */}
       <div
@@ -59,7 +107,7 @@ export default function App() {
         className="min-h-0 flex-1 overflow-auto [touch-action:pan-x_pan-y_pinch-zoom]"
       >
         {failed && (
-          <p className="comic-box m-8 rounded-xl p-4 text-center">
+          <p className="panel m-8 rounded-xl p-4 text-center">
             Map did not load. Refresh the page.
           </p>
         )}
@@ -74,7 +122,7 @@ export default function App() {
         )}
       </div>
       {/* credit lines the data licences ask for, plus an honest note about four outlines */}
-      <footer className="px-4 py-1 text-[11px] leading-tight opacity-75">
+      <footer className="relative z-10 bg-black/40 px-4 py-1 text-[11px] leading-tight opacity-90">
         Boundaries: geoBoundaries (CC BY 4.0). Roads: OpenStreetMap contributors
         (ODbL). Banani, Banasree, Malibagh and Bashundhara outlines are
         approximate.

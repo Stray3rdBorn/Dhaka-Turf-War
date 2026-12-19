@@ -37,15 +37,17 @@ export default function AreaCard({ id, state, onClose }: Props) {
   return (
     // sits at whichever end of the screen leaves the block visible
     <aside
-      className={`${place} comic-box fixed inset-x-3 mx-auto max-h-[40vh] max-w-md overflow-y-auto rounded-xl p-4 font-comic text-ink`}
+      className={`${place} panel fixed inset-x-3 z-30 mx-auto max-h-[40vh] max-w-md overflow-y-auto rounded-xl p-4 font-body text-ink`}
     >
       {/* title row */}
       <div className="flex items-center justify-between">
-        <h2 className="font-title text-3xl tracking-wide">{nameOf(id)}</h2>
+        <h2 className="font-title text-2xl font-bold tracking-wider">
+          {nameOf(id)}
+        </h2>
         <button
           type="button"
           onClick={onClose}
-          className="comic-box rounded-lg px-3 py-1 font-title text-lg"
+          className="btn rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
         >
           Close
         </button>
