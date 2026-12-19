@@ -4,13 +4,15 @@
 /* custom values, usable as class names, the colours are the daytime map look */
 @theme {
   /* headline font, used with font-title */
-  --font-title: "Bangers", sans-serif;
-  /* normal text font, used with font-comic */
-  --font-comic: "Comic Neue", sans-serif;
-  /* dark text and outline colour, used with ink */
-  --color-ink: #1f2933;
-  /* warm paper colour for cards, used with paper */
-  --color-paper: #fbf8f1;
+  --font-title: "Cinzel", serif;
+  /* normal text font, used with font-body */
+  --font-body: "Inter", sans-serif;
+  /* main text colour on dark panels, used with ink */
+  --color-ink: #f3ecdc;
+  /* dark map text colour, used with map-ink */
+  --color-map-ink: #1f2933;
+  /* gold accent, used with gold */
+  --color-gold: #c9a54d;
   /* river and sea colour, used with water */
   --color-water: #b9d4e4;
   /* dry land around the city, used with land */
@@ -23,18 +25,38 @@
 body {
   /* no gap around the page */
   margin: 0;
-  /* river colour */
-  background-color: var(--color-water);
+  /* deep night blue while loading */
+  background-color: #0d1428;
 }
 
-/* the box style used by cards and buttons */
-@utility comic-box {
-  /* dark border */
-  border: 2px solid var(--color-ink);
-  /* hard shadow with no blur */
-  box-shadow: 3px 3px 0 var(--color-ink);
-  /* paper fill */
-  background-color: var(--color-paper);
+/* dark glass look used by cards and the title bar */
+@utility panel {
+  /* see through charcoal */
+  background-color: rgb(14 17 24 / 0.78);
+  /* blur whatever is behind */
+  backdrop-filter: blur(14px);
+  /* thin gold edge */
+  border: 1px solid rgb(201 165 77 / 0.55);
+  /* soft depth */
+  box-shadow:
+    0 8px 28px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+/* gold outlined button */
+@utility btn {
+  /* thin gold edge */
+  border: 1px solid rgb(201 165 77 / 0.7);
+  /* faint gold fill */
+  background-color: rgb(201 165 77 / 0.12);
+  /* small smooth change on hover */
+  transition: background-color 0.15s;
+}
+
+/* button lights up under a finger or mouse */
+.btn:hover {
+  /* stronger gold fill */
+  background-color: rgb(201 165 77 / 0.28);
 }
 
 /* every map block can be tapped */
@@ -57,12 +79,12 @@ body {
 
 /* area names drawn on the map */
 .map-label {
-  /* friendly readable font */
-  font-family: var(--font-comic);
-  /* bold so it holds up on small blocks */
-  font-weight: 700;
+  /* clean readable font */
+  font-family: var(--font-body);
+  /* semi bold so it holds up on small blocks */
+  font-weight: 600;
   /* dark text */
-  fill: var(--color-ink);
+  fill: var(--color-map-ink);
   /* white halo so the text reads on any block colour */
   stroke: rgb(255 255 255 / 0.85);
   /* halo thickness */
@@ -75,4 +97,92 @@ body {
   pointer-events: none;
   /* no accidental text selection while panning */
   user-select: none;
+}
+
+/* rain pattern slides down one tile and starts again */
+.rain-slide {
+  /* endless smooth loop */
+  animation: rain-fall var(--rain-speed) linear infinite;
+}
+
+/* the slide itself */
+@keyframes rain-fall {
+  /* start position */
+  from {
+    transform: translateY(0);
+  }
+  /* one tile down looks identical to the start, so the loop has no jump */
+  to {
+    transform: translateY(var(--tile));
+  }
+}
+
+/* fog slowly sways side to side */
+.fog-drift {
+  /* long gentle loop */
+  animation: fog-sway 40s ease-in-out infinite alternate;
+}
+
+/* the sway */
+@keyframes fog-sway {
+  /* a little left */
+  from {
+    transform: translateX(-4%);
+  }
+  /* a little right */
+  to {
+    transform: translateX(4%);
+  }
+}
+
+/* lightning is invisible except for a short double flash every few seconds */
+.lightning {
+  /* hidden by default */
+  opacity: 0;
+  /* repeating flash */
+  animation: flash 9s linear infinite;
+}
+
+/* the flash timing */
+@keyframes flash {
+  /* quiet for most of the loop */
+  0%,
+  60%,
+  100% {
+    opacity: 0;
+  }
+  /* first flash */
+  61% {
+    opacity: 0.55;
+  }
+  /* gap */
+  63% {
+    opacity: 0.05;
+  }
+  /* second flash */
+  64% {
+    opacity: 0.4;
+  }
+  /* fade out */
+  70% {
+    opacity: 0;
+  }
+}
+
+/* a petal falls and sways while it spins */
+.petal {
+  /* repeat forever, the duration comes from the element */
+  animation: petal-fall linear infinite;
+}
+
+/* the fall */
+@keyframes petal-fall {
+  /* top of the screen */
+  from {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  /* bottom of the screen, drifted sideways */
+  to {
+    transform: translate(60px, 110vh) rotate(360deg);
+  }
 }
