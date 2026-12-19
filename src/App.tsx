@@ -29,6 +29,9 @@ const WEATHER_LABEL = {
   petals: "Breezy",
 };
 
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 3;
+
 // the whole screen
 export default function App() {
   // map from the server, empty until it arrives
@@ -37,6 +40,8 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   // id of the tapped area
   const [selected, setSelected] = useState<string | null>(null);
+  // zoom level applies only to the map content
+  const [zoom, setZoom] = useState(1);
   // the scrolling box around the map
   const scroller = useRef<HTMLDivElement>(null);
   // hour in Dhaka plus the server's season and weather
@@ -47,6 +52,23 @@ export default function App() {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // clock text like 14:05
   const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor((hour % 1) * 60)).padStart(2, "0")}`;
+  const adjustZoom = (amount: number) =>
+    setZoom((current) =>
+      Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((current + amount) * 100) / 100)),
+    );
+
+  // Ctrl/Cmd + wheel zooms the map without zooming the browser page
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      adjustZoom(event.deltaY < 0 ? 0.1 : -0.1);
+    };
+    box.addEventListener("wheel", handleWheel, { passive: false });
+    return () => box.removeEventListener("wheel", handleWheel);
+  }, []);
 
   // ask the server for the map once, when the screen opens
   useEffect(() => {
@@ -101,25 +123,69 @@ export default function App() {
           {WEATHER_LABEL[server.weather]} · {clock}
         </p>
       </header>
-      {/* the map scrolls both ways on small screens, pinch zoom stays allowed */}
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-auto [touch-action:pan-x_pan-y_pinch-zoom]"
-      >
-        {failed && (
-          <p className="panel m-8 rounded-xl p-4 text-center">
-            Map did not load. Refresh the page.
-          </p>
-        )}
-        {!failed && !state && (
-          <p className="mt-8 text-center">Loading the streets...</p>
-        )}
-        {/* never narrower than 640 pixels so names stay readable */}
-        {state && (
-          <div className="mx-auto" style={{ width: "max(100%, 640px)" }}>
-            <TurfMap state={state} selected={selected} onSelect={setSelected} />
-          </div>
-        )}
+      {/* only the map viewport scrolls and zooms */}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scroller}
+          className="h-full overflow-auto [touch-action:pan-x_pan-y]"
+        >
+          {failed && (
+            <p className="panel m-8 rounded-xl p-4 text-center">
+              Map did not load. Refresh the page.
+            </p>
+          )}
+          {!failed && !state && (
+            <p className="mt-8 text-center">Loading the streets...</p>
+          )}
+          {/* the larger minimum keeps area names readable at normal zoom */}
+          {state && (
+            <div
+              className="mx-auto"
+              style={{
+                width: `${zoom * 100}%`,
+                minWidth: `${640 * zoom}px`,
+              }}
+            >
+              <TurfMap state={state} selected={selected} onSelect={setSelected} />
+            </div>
+          )}
+        </div>
+        <div
+          role="group"
+          aria-label="Map zoom controls"
+          className="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-slate-950/90 p-1 text-ink shadow-lg"
+        >
+          <button
+            type="button"
+            aria-label="Zoom out"
+            title="Zoom out"
+            disabled={zoom <= MIN_ZOOM}
+            onClick={() => adjustZoom(-0.2)}
+            className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+          >
+            -
+          </button>
+          <span className="min-w-12 text-center text-xs">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            title="Zoom in"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={() => adjustZoom(0.2)}
+            className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+          >
+            Reset
+          </button>
+        </div>
       </div>
       {/* credit lines the data licences ask for, plus an honest note about four outlines */}
       <footer className="relative z-10 bg-black/40 px-4 py-1 text-[11px] leading-tight opacity-90">
