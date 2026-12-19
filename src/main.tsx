@@ -4,6 +4,8 @@
 import { StrictMode } from "react";
 // connects React to the page
 import { createRoot } from "react-dom/client";
+// global styles and Tailwind utilities
+import "./index.css";
 // headline font, served from this site
 import "@fontsource/cinzel/600.css";
 // bolder headline weight
