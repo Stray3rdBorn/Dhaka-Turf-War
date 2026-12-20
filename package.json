@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
+    "types": "wrangler types",
     "build": "tsc --noEmit && vite build",
     "preview": "npm run build && vite preview",
     "deploy": "npm run build && wrangler deploy",

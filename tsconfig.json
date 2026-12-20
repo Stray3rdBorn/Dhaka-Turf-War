@@ -23,5 +23,11 @@
     "types": ["vite/client"]
   },
   // folders to check
-  "include": ["src", "worker", "shared", "vite.config.ts"]
+  "include": [
+    "src",
+    "worker",
+    "shared",
+    "vite.config.ts",
+    "worker-configuration.d.ts"
+  ]
 }
