@@ -7,12 +7,16 @@
   --font-title: "Cinzel", serif;
   /* normal text font, used with font-body */
   --font-body: "Inter", sans-serif;
-  /* main text colour on dark panels, used with ink */
-  --color-ink: #f3ecdc;
-  /* dark map text colour, used with map-ink */
+  /* the five interface colours, used as er-black, er-dark, er-brown, er-amber and er-gold */
+  --color-er-black: #040200;
+  --color-er-dark: #27170d;
+  --color-er-brown: #653815;
+  --color-er-amber: #bd6707;
+  --color-er-gold: #f9c043;
+  /* main text colour on every panel, used with ink */
+  --color-ink: #f9c043;
+  /* dark map text colour, used with map-ink, belongs to the map only */
   --color-map-ink: #1f2933;
-  /* gold accent, used with gold */
-  --color-gold: #c9a54d;
   /* river and sea colour, used with water */
   --color-water: #b9d4e4;
   /* dry land around the city, used with land */
@@ -26,37 +30,49 @@ body {
   /* no gap around the page */
   margin: 0;
   /* deep night blue while loading */
-  background-color: #0d1428;
+  background-color: #040200;
 }
 
-/* dark glass look used by cards and the title bar */
+/* the framed panel used by cards, bars and menus */
 @utility panel {
-  /* see through charcoal */
-  background-color: rgb(14 17 24 / 0.78);
-  /* blur whatever is behind */
-  backdrop-filter: blur(14px);
-  /* thin gold edge */
-  border: 1px solid rgb(201 165 77 / 0.55);
-  /* soft depth */
+  /* dark brown fill with a faint lift at the top */
+  background-image: linear-gradient(180deg, #27170d, #040200);
+  /* thin amber frame */
+  border: 1px solid #bd6707;
+  /* soft shadow outside and a hairline brown edge inside */
   box-shadow:
-    0 8px 28px rgb(0 0 0 / 0.45),
-    inset 0 1px 0 rgb(255 255 255 / 0.08);
+    0 6px 24px #040200,
+    inset 0 0 0 1px #653815;
 }
 
-/* gold outlined button */
+/* the button used everywhere */
 @utility btn {
-  /* thin gold edge */
-  border: 1px solid rgb(201 165 77 / 0.7);
-  /* stronger gold fill */
-  background-color: rgb(201 165 77 / 0.24);
+  /* thin amber edge */
+  border: 1px solid #bd6707;
+  /* brown fill */
+  background-color: #653815;
+  /* gold lettering */
+  color: #f9c043;
   /* small smooth change on hover */
-  transition: background-color 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 
 /* button lights up under a finger or mouse */
-.btn:hover {
-  /* stronger gold fill */
-  background-color: rgb(201 165 77 / 0.36);
+.btn:hover:not(:disabled) {
+  /* amber fill */
+  background-color: #bd6707;
+  /* gold edge */
+  border-color: #f9c043;
+}
+
+/* the gold keyboard ring on every button and link */
+:focus-visible {
+  /* gold ring */
+  outline: 2px solid #f9c043;
+  /* gap between element and ring */
+  outline-offset: 2px;
 }
 
 /* every map block can be tapped */
