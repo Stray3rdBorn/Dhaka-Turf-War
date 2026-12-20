@@ -6,14 +6,16 @@ import { useEffect, useRef, useState } from "react";
 import type { MapState } from "../shared/mapState";
 // the pieces of the screen
 import TurfMap from "./TurfMap";
-import AreaCard from "./AreaCard";
-// play screens
+import BlockCard from "./BlockCard";
+// menu and game screens
+import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
 import DuelGame from "./DuelGame";
 import SoloGame from "./SoloGame";
-// player data shape and server helper
-import type { Me } from "../shared/api";
+// player data shape and server helpers
+import type { ChallengeRequest, Me } from "../shared/api";
 import { call } from "./api";
+import { BULLET_MAX } from "../shared/rules";
 
 // sky pieces
 import SkyBand from "./SkyBand";
@@ -49,12 +51,14 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   // the player, null until the server answers
   const [me, setMe] = useState<Me | null>(null);
-  // the menu and the running game
-  const [menu, setMenu] = useState(false);
-  const [game, setGame] = useState<
-    null | "duel" | "easy" | "moderate" | "hard"
-  >(null);
-
+  // which screen is showing
+  const [screen, setScreen] = useState<"menu" | "map">("menu");
+  // the practice list
+  const [practice, setPractice] = useState(false);
+  // the running round, null when none
+  const [game, setGame] = useState<ChallengeRequest | null>(null);
+  // the current time, ticks every 30 seconds for the bullet timer
+  const [now, setNow] = useState(Date.now());
   // zoom level applies only to the map content
   const [zoom, setZoom] = useState(0.5);
   // the scrolling box around the map
@@ -88,177 +92,234 @@ export default function App() {
     return () => box.removeEventListener("wheel", handleWheel);
   }, []);
 
-  // ask who the player is, this also gives a new guest their cookie
-  useEffect(() => {
+  // loads the map, a failure only shows the retry message when no map has ever loaded
+  const loadMap = () =>
+    call<MapState>("/api/map")
+      .then((m) => {
+        setState(m);
+        setFailed(false);
+      })
+      .catch(() =>
+        setState((old) => {
+          if (!old) setFailed(true);
+          return old;
+        }),
+      );
+  // loads who the player is, this also gives a new guest their cookie
+  const loadMe = () =>
     call<Me>("/api/me")
       .then(setMe)
       .catch(() => {});
+
+  // first load, then the map refreshes every 15 seconds and the clock ticks every 30
+  useEffect(() => {
+    loadMap();
+    loadMe();
+    const map = setInterval(loadMap, 15_000);
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    return () => {
+      clearInterval(map);
+      clearInterval(tick);
+    };
   }, []);
 
-  // ask the server for the map once, when the screen opens
+  // a bullet timer that ran out means a fresh look at the player
   useEffect(() => {
-    // call the server
-    fetch("/api/map")
-      // turn the answer into data, errors count as failure
-      .then((response) => {
-        if (!response.ok) throw new Error("map request failed");
-        return response.json() as Promise<MapState>;
-      })
-      // save it and the screen redraws
-      .then(setState)
-      // show the retry message
-      .catch(() => setFailed(true));
-  }, []);
+    if (me?.nextBullet && me.nextBullet <= now) loadMe();
+  }, [now]);
+
+  // closing a round refreshes the map and the player so the paint moves
+  const closeGame = () => {
+    setGame(null);
+    loadMap();
+    loadMe();
+  };
 
   // once the map is on screen, start scrolled to the horizontal middle
   useEffect(() => {
     // the box exists only after the first draw
     const box = scroller.current;
     // nothing to do until the map has loaded
-    if (!box || !state) return;
+    if (!box || !state || screen !== "map") return;
     // move to the middle of the extra width
     box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
-  }, [state]);
+  }, [state === null, screen]);
+
+  // season, weather and time as one line
+  const conditions = `${SEASONS[server.season]} (${SEASON_ENGLISH[server.season]}) · ${WEATHER_LABEL[server.weather]} · ${clock}`;
+  // minutes until the next bullet
+  const nextIn = me?.nextBullet
+    ? Math.max(1, Math.ceil((me.nextBullet - now) / 60_000))
+    : 0;
 
   return (
-    <main
-      className="relative flex h-dvh flex-col bg-er-black font-body text-ink"
-    >
+    <main className="relative flex h-dvh flex-col bg-er-black font-body text-ink">
       {/* the sky fills the whole page behind everything, it shows left and right of the map */}
       <SkyBand sky={sky} />
       {/* weather effects sit on the sky, behind the map and the bars */}
       <WeatherLayer sky={sky} weather={server.weather} still={still} />
-      {/* title bar */}
-      <header className="relative z-10 border-b border-er-amber bg-er-black px-4 py-3 shadow-[0_2px_0_0_#653815]">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
-              Dhaka Turf War
-            </h1>
-            {/* honest label so nobody mistakes these for real scores */}
-            <p className="text-xs opacity-80">Sample numbers. Tap an area.</p>
-          </div>
-          {/* play button */}
-          <button
-            type="button"
-            onClick={() => setMenu(true)}
-            className="btn rounded-lg px-4 py-2 font-title text-sm font-bold tracking-wider"
-          >
-            Play{me?.points ? ` · ${me.points}` : ""}
-          </button>
-          {/* season, weather and Dhaka time */}
-          <p className="font-title text-right text-xs font-semibold tracking-wider">
-            {SEASONS[server.season]}{" "}
-            <span className="opacity-70">
-              ({SEASON_ENGLISH[server.season]})
-            </span>
-            <br />
-            {WEATHER_LABEL[server.weather]} · {clock}
-          </p>
-        </div>
-      </header>
-      {/* only the map viewport scrolls and zooms */}
-      <div className="relative z-10 min-h-0 flex-1">
-        <div
-          ref={scroller}
-          className="h-full overflow-auto [touch-action:pan-x_pan-y]"
-        >
-          {failed && (
-            <p className="panel m-8 rounded-xl p-4 text-center">
-              Map did not load. Refresh the page.
+      {screen === "menu" ? (
+        // the menu holds every button of the game
+        <MainMenu
+          me={me}
+          onMe={setMe}
+          onPlay={() => setScreen("map")}
+          onPractice={() => setPractice(true)}
+          conditions={conditions}
+        />
+      ) : (
+        <>
+          {/* title bar */}
+          <header className="relative z-10 border-b border-er-amber bg-er-black px-4 py-2 shadow-[0_2px_0_0_#653815]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h1 className="font-title whitespace-nowrap text-lg font-bold tracking-[0.1em] uppercase">
+                  Dhaka Turf War
+                </h1>
+                <p className="text-[11px] text-er-amber">{conditions}</p>
+              </div>
+              {/* bullets and the way back to the menu */}
+              <div className="flex items-center gap-2">
+                <p
+                  className="text-right text-xs"
+                  title="One bullet comes back every hour"
+                >
+                  <span className="text-lg leading-none tracking-wider">
+                    {"●".repeat(me?.bullets ?? 0)}
+                    <span className="text-er-brown">
+                      {"●".repeat(BULLET_MAX - (me?.bullets ?? 0))}
+                    </span>
+                  </span>
+                  {nextIn > 0 && (
+                    <span className="block text-[11px] text-er-amber">
+                      next in {nextIn}m
+                    </span>
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected(null);
+                    setScreen("menu");
+                  }}
+                  className="btn rounded-lg px-3 py-2 font-title text-sm font-bold tracking-wider"
+                >
+                  Menu
+                </button>
+              </div>
+            </div>
+          </header>
+          {/* the latest takeover */}
+          {state?.feed[0] && (
+            <p className="relative z-10 border-b border-er-brown bg-er-dark px-4 py-1 text-center text-xs">
+              {state.feed[0].text}
             </p>
           )}
-          {!failed && !state && (
-            <p className="mt-8 text-center">Loading the streets...</p>
-          )}
-          {/* the larger minimum keeps area names readable at normal zoom */}
-          {state && (
+          {/* only the map viewport scrolls and zooms */}
+          <div className="relative z-10 min-h-0 flex-1">
             <div
-              className="mx-auto"
-              style={{
-                width: `${zoom * 100}%`,
-                minWidth: `${640 * zoom}px`,
-              }}
+              ref={scroller}
+              className="h-full overflow-auto [touch-action:pan-x_pan-y]"
             >
-              <TurfMap
-                state={state}
-                selected={selected}
-                onSelect={setSelected}
-              />
+              {failed && (
+                <p className="panel m-8 rounded-xl p-4 text-center">
+                  Map did not load. Refresh the page.
+                </p>
+              )}
+              {!failed && !state && (
+                <p className="mt-8 text-center">Loading the streets...</p>
+              )}
+              {/* the larger minimum keeps area names readable at normal zoom */}
+              {state && (
+                <div
+                  className="mx-auto"
+                  style={{
+                    width: `${zoom * 100}%`,
+                    minWidth: `${640 * zoom}px`,
+                  }}
+                >
+                  <TurfMap
+                    state={state}
+                    selected={selected}
+                    onSelect={setSelected}
+                  />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-        <div
-          role="group"
-          aria-label="Map zoom controls"
-          className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
-        >
-          <button
-            type="button"
-            aria-label="Zoom out"
-            title="Zoom out"
-            disabled={zoom <= MIN_ZOOM}
-            onClick={() => adjustZoom(-0.1)}
-            className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-          >
-            -
-          </button>
-          <span className="min-w-12 text-center text-xs">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            title="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
-            onClick={() => adjustZoom(0.1)}
-            className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom(0.5)}
-            className="btn h-10 rounded-lg px-2 text-xs font-semibold"
-          >
-            Reset
-          </button>
-        </div>
-      </div>
+            <div
+              role="group"
+              aria-label="Map zoom controls"
+              className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
+            >
+              <button
+                type="button"
+                aria-label="Zoom out"
+                title="Zoom out"
+                disabled={zoom <= MIN_ZOOM}
+                onClick={() => adjustZoom(-0.1)}
+                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+              >
+                -
+              </button>
+              <span className="min-w-12 text-center text-xs">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                title="Zoom in"
+                disabled={zoom >= MAX_ZOOM}
+                onClick={() => adjustZoom(0.1)}
+                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(0.5)}
+                className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </>
+      )}
       {/* credit lines the data licences ask for, plus an honest note about four outlines */}
       <footer className="relative z-10 border-t border-er-amber bg-er-black px-4 py-1 text-[11px] leading-tight text-er-amber shadow-[0_-2px_0_0_#653815]">
         Boundaries: geoBoundaries (CC BY 4.0). Roads: OpenStreetMap contributors
         (ODbL). Banani, Banasree, Malibagh and Bashundhara outlines are
         approximate.
       </footer>
-      {/* the menu and the games sit on top of everything */}
-      {menu && !game && (
+      {/* the practice list */}
+      {practice && !game && (
         <PlayMenu
-          me={me}
-          onMe={setMe}
-          onPlay={setGame}
-          onClose={() => setMenu(false)}
+          onPlay={(kind) => setGame({ kind })}
+          onClose={() => setPractice(false)}
         />
       )}
-      {game === "duel" && (
-        <DuelGame
-          onClose={() => setGame(null)}
-          onDone={(points) => setMe((m) => m && { ...m, points })}
-        />
-      )}
-      {game && game !== "duel" && (
-        <SoloGame
-          kind={game}
-          onClose={() => setGame(null)}
-          onDone={(points) => setMe((m) => m && { ...m, points })}
-        />
-      )}
-      {/* numbers for the tapped area */}
-      {state && selected && (
-        <AreaCard
+      {/* the card for the tapped block */}
+      {screen === "map" && state && selected && !game && (
+        <BlockCard
           id={selected}
           state={state}
+          me={me}
           onClose={() => setSelected(null)}
+          onAttack={(kind) => setGame({ kind, block: selected })}
+          onDefend={(duelId) => setGame({ kind: "duel", defend: duelId })}
+        />
+      )}
+      {/* the running round sits on top of everything */}
+      {game?.kind === "duel" && (
+        <DuelGame req={game} onClose={closeGame} onDone={() => {}} />
+      )}
+      {game && game.kind !== "duel" && (
+        <SoloGame
+          req={
+            game as ChallengeRequest & { kind: "easy" | "moderate" | "hard" }
+          }
+          onClose={closeGame}
+          onDone={() => {}}
         />
       )}
     </main>

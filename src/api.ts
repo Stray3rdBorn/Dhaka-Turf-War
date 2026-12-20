@@ -22,3 +22,23 @@ export async function call<T>(path: string, body?: unknown): Promise<T> {
   // success
   return response.json() as Promise<T>;
 }
+
+// plain words for the short error codes the server sends
+export function errText(code: string): string {
+  // known codes
+  const words: Record<string, string> = {
+    "slow down": "Too many rounds too fast. Wait a minute.",
+    claim: "Pick a name and a home area in the menu first.",
+    nobullets: "No bullets left. One comes back every hour.",
+    yours: "Your team already holds this block.",
+    shielded: "This block just fell and is shielded.",
+    cooldown: "You hit this block a moment ago. Try again later.",
+    busy: "A duel is already waiting on this block.",
+    nodefend: "This duel cannot be defended any more.",
+    "too late": "Too late, the duel was settled.",
+    rejected: "That round could not be accepted.",
+    "bad timing": "That round could not be accepted.",
+  };
+  // unknown codes get a general line
+  return words[code] ?? "Something went wrong.";
+}

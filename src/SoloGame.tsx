@@ -3,7 +3,7 @@
 // React tools
 import { useEffect, useRef, useState } from "react";
 // shapes sent between browser and server
-import type { Challenge, Outcome } from "../shared/api";
+import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
 // the shared rules and layouts
 import {
   NEEDLE_PAUSE,
@@ -19,8 +19,10 @@ import {
   tapTargets,
   traceNodes,
 } from "../shared/solo";
-// server helper
-import { call } from "./api";
+// area names
+import { AREA_LIST } from "../shared/mapGraph";
+// server helper and plain error words
+import { call, errText } from "./api";
 
 // the solo kinds
 type Solo = "easy" | "moderate" | "hard";
@@ -40,14 +42,16 @@ const HELP: Record<Solo, string> = {
 
 // the screen
 export default function SoloGame({
-  kind,
+  req,
   onClose,
   onDone,
 }: {
-  kind: Solo;
+  req: ChallengeRequest & { kind: Solo };
   onClose: () => void;
-  onDone: (total: number) => void;
+  onDone: (outcome: Outcome) => void;
 }) {
+  // the kind of round
+  const kind = req.kind;
   // waiting for the start button, playing, sending, or showing the result
   const [phase, setPhase] = useState<
     "ready" | "play" | "sending" | "result" | "error"
@@ -63,7 +67,7 @@ export default function SoloGame({
 
   // asks for a ticket and starts the round
   const start = () => {
-    call<Challenge>("/api/challenge", { kind })
+    call<Challenge>("/api/challenge", req)
       .then((c) => {
         setTicket(c);
         t0.current = performance.now();
@@ -81,7 +85,7 @@ export default function SoloGame({
     call<Outcome>("/api/submit", { nonce: ticket!.nonce, data })
       .then((o) => {
         setOutcome(o);
-        onDone(o.total);
+        onDone(o);
         setPhase("result");
       })
       .catch((e: Error) => {
@@ -149,7 +153,15 @@ export default function SoloGame({
               </h3>
               {outcome.won && (
                 <p className="mt-1">
-                  +{outcome.splash}% splash, +{outcome.points} pts
+                  {outcome.area
+                    ? `+${outcome.splash}% on ${AREA_LIST.find((a) => a.id === outcome.area)?.name}`
+                    : `+${outcome.splash}% splash`}
+                  , +{outcome.points} pts
+                </p>
+              )}
+              {outcome.flipped && (
+                <p className="mt-1 font-title font-bold tracking-wider">
+                  The block fell.
                 </p>
               )}
               <p className="mt-1 text-xs text-er-amber">
@@ -166,11 +178,7 @@ export default function SoloGame({
           )}
           {phase === "error" && (
             <div className="panel pointer-events-auto rounded-xl p-4">
-              <p>
-                {error === "slow down"
-                  ? "Too many rounds too fast. Wait a minute."
-                  : "Something went wrong."}
-              </p>
+              <p>{errText(error)}</p>
               <button
                 type="button"
                 onClick={onClose}

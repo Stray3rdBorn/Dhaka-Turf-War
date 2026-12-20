@@ -13,20 +13,24 @@ import {
   type Shot,
 } from "../shared/duel";
 // shapes sent between browser and server
-import type { Challenge, Outcome } from "../shared/api";
-// server helper
-import { call } from "./api";
+import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
+// area names
+import { AREA_LIST } from "../shared/mapGraph";
+// server helper and plain error words
+import { call, errText } from "./api";
 
 // the steps of the screen
 type Phase = "loading" | "count" | "play" | "sending" | "result" | "error";
 
-// the round screen, onClose goes back to the menu, onDone passes the new total up
+// the round screen, req says what the round is for, onClose goes back, onDone passes the verdict up
 export default function DuelGame({
+  req,
   onClose,
   onDone,
 }: {
+  req: ChallengeRequest;
   onClose: () => void;
-  onDone: (total: number) => void;
+  onDone: (outcome: Outcome) => void;
 }) {
   // which step the screen is in
   const [phase, setPhase] = useState<Phase>("loading");
@@ -61,7 +65,7 @@ export default function DuelGame({
     if (started.current) return;
     started.current = true;
     // get the challenge
-    call<Challenge>("/api/challenge", { kind: "duel" })
+    call<Challenge>("/api/challenge", req)
       .then((c) => {
         // keep the ticket and build the engine
         ticket.current = c;
@@ -126,7 +130,7 @@ export default function DuelGame({
     })
       .then((o) => {
         setOutcome(o);
-        onDone(o.total);
+        onDone(o);
         setPhase("result");
       })
       .catch((e: Error) => {
@@ -276,6 +280,25 @@ export default function DuelGame({
               {accuracy(outcome.detail?.hits ?? 0, outcome.detail?.shots ?? 0)}%
               accuracy
             </p>
+            {outcome.pending && (
+              <p className="mt-2 text-sm">
+                Duel posted on{" "}
+                {AREA_LIST.find((a) => a.id === outcome.area)?.name}. Defenders
+                have one hour. If nobody beats {outcome.points} it lands.
+              </p>
+            )}
+            {outcome.defended === true && (
+              <p className="mt-2 text-sm">
+                Defended. The attacker lost ground.
+              </p>
+            )}
+            {outcome.defended === false && (
+              <p className="mt-2 text-sm">
+                {outcome.flipped
+                  ? "Beaten. The block fell."
+                  : "Beaten. The attack landed."}
+              </p>
+            )}
             <p className="mt-1 text-xs text-er-amber">
               Total points {outcome.total}
             </p>
@@ -291,13 +314,7 @@ export default function DuelGame({
         {/* error card */}
         {phase === "error" && (
           <div className="panel absolute inset-x-6 top-1/2 -translate-y-1/2 rounded-xl p-4 text-center">
-            <p>
-              {error === "slow down"
-                ? "Too many rounds too fast. Wait a minute."
-                : error === "rejected"
-                  ? "That round could not be accepted."
-                  : "Something went wrong."}
-            </p>
+            <p>{errText(error)}</p>
             <button
               type="button"
               onClick={onClose}
