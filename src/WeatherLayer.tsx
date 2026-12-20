@@ -97,7 +97,7 @@ export default function WeatherLayer({
     // above the map, below the cards, never catches taps
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+      className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
       {/* the hourly colour wash */}
       <div
