@@ -3,7 +3,6 @@
 // the list of areas, generated from the map data
 import { AREA_LIST } from "../shared/mapGraph";
 // the shape of the map data
-import type { MapState } from "../shared/mapState";
 // the sky data shape
 import type { SkyState, Weather } from "../shared/skyState";
 // the game database class has to be exported from the main file so Cloudflare can find it
@@ -68,25 +67,6 @@ function skyAt(now: number): SkyState {
   // send the server clock along with it
   return { now, season, weather };
 }
-
-// made up numbers so the paint has something to show for now, every pair is a real shared border
-const SAMPLE: MapState = {
-  // at the start every area owns itself
-  owners: Object.fromEntries(AREA_LIST.map((area) => [area.id, area.id])),
-  // a few fights in progress
-  bars: [
-    { from: "pallabi", to: "uttara", percent: 35 },
-    { from: "khilgaon", to: "badda", percent: 60 },
-    { from: "gulshan", to: "banani", percent: 45 },
-    { from: "banani", to: "cantonment", percent: 20 },
-    { from: "mirpur", to: "kafrul", percent: 70 },
-    { from: "jatrabari", to: "demra", percent: 30 },
-    { from: "dhanmondi", to: "mohammadpur", percent: 55 },
-    { from: "mohammadpur", to: "dhanmondi", percent: 25 },
-    { from: "oldDhaka", to: "hazaribagh", percent: 80 },
-    { from: "khilkhet", to: "dakshinkhan", percent: 40 },
-  ],
-};
 
 // sends data back as JSON with safe headers, extra headers are for the guest cookie
 function reply(
@@ -223,7 +203,7 @@ export default {
       // the sky door sends the season, the weather and the server clock
       if (pathname === "/api/sky") return reply(skyAt(Date.now()));
       // the map door sends the map
-      if (pathname === "/api/map") return reply(SAMPLE);
+      if (pathname === "/api/map") return reply(await db(env).map());
       // the me door sets the guest cookie and sends the player's public data
       const g = await guest(request, env);
       return reply(
@@ -276,9 +256,16 @@ export default {
           kind !== "hard"
         )
           return reply({ error: "bad kind" }, 400, extra);
-        // get a ticket
-        const ticket = await world.begin(g.id, kind);
+        // an attack names a block, a defence names a duel, practice names neither
+        const block = typeof data.block === "string" ? data.block : null;
+        const defend = Number.isInteger(data.defend)
+          ? (data.defend as number)
+          : null;
+        // get a ticket or a short reason why not
+        const ticket = await world.begin(g.id, kind, block, defend);
         if (ticket === "slow") return reply({ error: "slow down" }, 429, extra);
+        if (typeof ticket === "string")
+          return reply({ error: ticket }, 409, extra);
         return reply(ticket, 200, extra);
       }
 
@@ -308,6 +295,7 @@ export default {
         if (!result) return reply({ error: "rejected" }, 400, extra);
         // add the points
         const total = await world.award(g.id, "duel", result.score);
+        // the base answer
         const out: Outcome = {
           won: true,
           points: result.score,
@@ -315,6 +303,20 @@ export default {
           total,
           detail: result,
         };
+        // a defence decides the duel
+        if (ticket.duel !== null) {
+          const verdict = await world.defend(g.id, ticket.duel, result.score);
+          if (!verdict) return reply({ error: "too late" }, 409, extra);
+          out.area = verdict.area;
+          out.defended = verdict.defended;
+          out.won = verdict.defended;
+          out.flipped = verdict.flipped;
+        } else if (ticket.ref) {
+          // an attack waits for defenders
+          await world.postDuel(g.id, ticket.ref, result.score, ticket.mult);
+          out.area = ticket.ref;
+          out.pending = true;
+        }
         return reply(out, 200, extra);
       }
 
@@ -329,6 +331,20 @@ export default {
         splash: reward.splash,
         total,
       };
+      // an attack lands on the block
+      if (ticket.ref) {
+        out.area = ticket.ref;
+        if (won) {
+          const push = await world.solo(
+            g.id,
+            ticket.kind,
+            ticket.ref,
+            ticket.mult,
+          );
+          out.splash = push.gain;
+          out.flipped = push.flipped;
+        } else out.splash = 0;
+      }
       return reply(out, 200, extra);
     }
     // nothing else exists
