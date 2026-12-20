@@ -7,6 +7,13 @@ import type { MapState } from "../shared/mapState";
 // the pieces of the screen
 import TurfMap from "./TurfMap";
 import AreaCard from "./AreaCard";
+// play screens
+import PlayMenu from "./PlayMenu";
+import DuelGame from "./DuelGame";
+import SoloGame from "./SoloGame";
+// player data shape and server helper
+import type { Me } from "../shared/api";
+import { call } from "./api";
 
 // sky pieces
 import SkyBand from "./SkyBand";
@@ -40,6 +47,14 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   // id of the tapped area
   const [selected, setSelected] = useState<string | null>(null);
+  // the player, null until the server answers
+  const [me, setMe] = useState<Me | null>(null);
+  // the menu and the running game
+  const [menu, setMenu] = useState(false);
+  const [game, setGame] = useState<
+    null | "duel" | "easy" | "moderate" | "hard"
+  >(null);
+
   // zoom level applies only to the map content
   const [zoom, setZoom] = useState(0.5);
   // the scrolling box around the map
@@ -71,6 +86,13 @@ export default function App() {
     };
     box.addEventListener("wheel", handleWheel, { passive: false });
     return () => box.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  // ask who the player is, this also gives a new guest their cookie
+  useEffect(() => {
+    call<Me>("/api/me")
+      .then(setMe)
+      .catch(() => {});
   }, []);
 
   // ask the server for the map once, when the screen opens
@@ -117,6 +139,14 @@ export default function App() {
             {/* honest label so nobody mistakes these for real scores */}
             <p className="text-xs opacity-80">Sample numbers. Tap an area.</p>
           </div>
+          {/* play button */}
+          <button
+            type="button"
+            onClick={() => setMenu(true)}
+            className="btn rounded-lg px-4 py-2 font-title text-sm font-bold tracking-wider"
+          >
+            Play{me?.points ? ` · ${me.points}` : ""}
+          </button>
           {/* season, weather and Dhaka time */}
           <p className="font-title text-right text-xs font-semibold tracking-wider">
             {SEASONS[server.season]}{" "}
@@ -202,6 +232,28 @@ export default function App() {
         (ODbL). Banani, Banasree, Malibagh and Bashundhara outlines are
         approximate.
       </footer>
+      {/* the menu and the games sit on top of everything */}
+      {menu && !game && (
+        <PlayMenu
+          me={me}
+          onMe={setMe}
+          onPlay={setGame}
+          onClose={() => setMenu(false)}
+        />
+      )}
+      {game === "duel" && (
+        <DuelGame
+          onClose={() => setGame(null)}
+          onDone={(points) => setMe((m) => m && { ...m, points })}
+        />
+      )}
+      {game && game !== "duel" && (
+        <SoloGame
+          kind={game}
+          onClose={() => setGame(null)}
+          onDone={(points) => setMe((m) => m && { ...m, points })}
+        />
+      )}
       {/* numbers for the tapped area */}
       {state && selected && (
         <AreaCard
