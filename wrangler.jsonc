@@ -11,5 +11,13 @@
     "not_found_handling": "single-page-application",
     // anything under /api goes to the server code first
     "run_worker_first": ["/api/*"]
+  },
+  // the game database lives inside one Durable Object, the binding name is how the server code reaches it
+  "durable_objects": {
+    "bindings": [{ "name": "WORLD", "class_name": "World" }]
+  },
+  // tells Cloudflare the World class stores its data in SQLite
+  "exports": {
+    "World": { "type": "durable-object", "storage": "sqlite" }
   }
 }
