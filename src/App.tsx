@@ -122,16 +122,15 @@ export default function App() {
 
   return (
     <main
-      className="relative flex h-dvh flex-col font-body text-ink"
-      style={{ background: `linear-gradient(${sky.top}, ${sky.bottom})` }}
+      className="relative flex h-dvh flex-col bg-er-black font-body text-ink"
     >
-      {/* light wash and weather effects over everything */}
+      {/* the sky fills the whole page behind everything, it shows left and right of the map */}
+      <SkyBand sky={sky} />
+      {/* weather effects sit on the sky, behind the map and the bars */}
       <WeatherLayer sky={sky} weather={server.weather} still={still} />
       {/* title bar */}
-      <header className="relative z-10 px-4 py-6">
-        {/* keep the sky background within the header so the map starts below it */}
-        <SkyBand sky={sky} />
-        <div className="relative z-10 flex items-end justify-between gap-3">
+      <header className="relative z-10 border-b border-er-amber bg-er-black px-4 py-3 shadow-[0_2px_0_0_#653815]">
+        <div className="flex items-end justify-between gap-3">
           <div>
             <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
               Dhaka Turf War
@@ -159,7 +158,7 @@ export default function App() {
         </div>
       </header>
       {/* only the map viewport scrolls and zooms */}
-      <div className="relative min-h-0 flex-1">
+      <div className="relative z-10 min-h-0 flex-1">
         <div
           ref={scroller}
           className="h-full overflow-auto [touch-action:pan-x_pan-y]"
@@ -192,7 +191,7 @@ export default function App() {
         <div
           role="group"
           aria-label="Map zoom controls"
-          className="absolute right-5 top-0 z-10 flex items-center gap-1 rounded-xl border border-amber-400/50 bg-stone-950 p-1 text-ink shadow-lg"
+          className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
         >
           <button
             type="button"
@@ -227,7 +226,7 @@ export default function App() {
         </div>
       </div>
       {/* credit lines the data licences ask for, plus an honest note about four outlines */}
-      <footer className="relative z-10 bg-black/40 px-4 py-1 text-[11px] leading-tight opacity-90">
+      <footer className="relative z-10 border-t border-er-amber bg-er-black px-4 py-1 text-[11px] leading-tight text-er-amber shadow-[0_-2px_0_0_#653815]">
         Boundaries: geoBoundaries (CC BY 4.0). Roads: OpenStreetMap contributors
         (ODbL). Banani, Banasree, Malibagh and Bashundhara outlines are
         approximate.
