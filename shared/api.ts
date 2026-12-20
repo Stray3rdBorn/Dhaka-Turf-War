@@ -11,6 +11,14 @@ export type Me = {
   home: string | null;
   // total score points
   points: number;
+  // the team, the id of the home block, null until claimed
+  team: string | null;
+  // bullets in hand
+  bullets: number;
+  // when the next bullet arrives in milliseconds, null when full
+  nextBullet: number | null;
+  // when this player last hit each block, by area id
+  hits: Record<string, number>;
 };
 
 // what the server sends when a challenge starts
@@ -21,6 +29,16 @@ export type Challenge = {
   seed: number;
   // which kind it is
   kind: Kind;
+};
+
+// what the browser asks for when starting a challenge
+export type ChallengeRequest = {
+  // the kind
+  kind: Kind;
+  // the block to attack, left out for practice
+  block?: string;
+  // the duel to defend, left out otherwise
+  defend?: number;
 };
 
 // what the server sends back after a challenge
@@ -35,4 +53,12 @@ export type Outcome = {
   total: number;
   // duel details
   detail?: { score: number; hits: number; shots: number };
+  // the block that was attacked, if this was an attack
+  area?: string;
+  // true when this hit made the block fall
+  flipped?: boolean;
+  // true when a duel attack is waiting for defenders
+  pending?: boolean;
+  // true when a defender beat the attacker
+  defended?: boolean;
 };
