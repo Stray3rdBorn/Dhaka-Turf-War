@@ -61,8 +61,6 @@ export default function SkyBand({ sky }: { sky: Sky }) {
             : "0 0 16px 4px rgb(210 225 255 / 0.5)",
         }}
       />
-      {/* dark fade at the bottom so the title stays readable in every light */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/30 to-black/75" />
     </div>
   );
 }
