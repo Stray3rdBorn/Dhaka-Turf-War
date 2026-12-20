@@ -6,6 +6,17 @@ import { AREA_LIST } from "../shared/mapGraph";
 import type { MapState } from "../shared/mapState";
 // the sky data shape
 import type { SkyState, Weather } from "../shared/skyState";
+// the game database class has to be exported from the main file so Cloudflare can find it
+export { World } from "./World";
+import type { World } from "./World";
+// the database as a typed handle, there is only one, named main
+const db = (env: Env) =>
+  env.WORLD.getByName("main") as unknown as DurableObjectStub<World>;
+// the shared rules and shapes
+import type { Outcome } from "../shared/api";
+import { cleanNickname } from "../shared/nickname";
+import { DUEL_MS, replayDuel } from "../shared/duel";
+import { SOLO_REWARD, checkSolo, type Kind } from "../shared/solo";
 
 // milliseconds in one day
 const DAY = 86_400_000;
@@ -77,8 +88,12 @@ const SAMPLE: MapState = {
   ],
 };
 
-// sends data back as JSON with safe headers
-function reply(data: unknown, status = 200): Response {
+// sends data back as JSON with safe headers, extra headers are for the guest cookie
+function reply(
+  data: unknown,
+  status = 200,
+  extra?: Record<string, string>,
+): Response {
   // build the answer
   return Response.json(data, {
     // success or error number
@@ -87,25 +102,236 @@ function reply(data: unknown, status = 200): Response {
     headers: {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      ...extra,
     },
   });
+}
+
+// turns raw bytes into URL safe text
+const b64 = (buf: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+
+// the signing key made from the secret
+const keyFor = (secret: string) =>
+  crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+// the signature of a piece of text
+const sign = async (secret: string, text: string) =>
+  b64(
+    await crypto.subtle.sign(
+      "HMAC",
+      await keyFor(secret),
+      new TextEncoder().encode(text),
+    ),
+  );
+
+// compares two texts in a way that does not leak where they differ
+function same(a: string, b: string): boolean {
+  // different length can never match
+  if (a.length !== b.length) return false;
+  // collect every difference instead of stopping at the first
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  // zero means identical
+  return diff === 0;
+}
+
+// finds the guest id in the cookie, or makes a new one, cookie is a random id plus its signature
+async function guest(
+  request: Request,
+  env: Env,
+): Promise<{ id: string; cookie?: string }> {
+  // read the cookie header
+  const raw = /(?:^|; )gid=([^;]+)/.exec(
+    request.headers.get("Cookie") ?? "",
+  )?.[1];
+  // split into id and signature
+  const [id, sig] = raw?.split(".") ?? [];
+  // a good cookie has a valid id and a matching signature
+  if (
+    id &&
+    sig &&
+    /^[0-9a-f-]{36}$/.test(id) &&
+    same(sig, await sign(env.SECRET, id))
+  )
+    return { id };
+  // otherwise create a fresh guest
+  const fresh = crypto.randomUUID();
+  // the cookie scripts cannot read, only sent over HTTPS, kept for a year
+  return {
+    id: fresh,
+    cookie: `gid=${fresh}.${await sign(env.SECRET, fresh)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`,
+  };
+}
+
+// reads a small JSON body, returns null when it is too big or broken
+async function body(request: Request): Promise<Record<string, unknown> | null> {
+  // only JSON, from this site's own pages
+  if (!request.headers.get("Content-Type")?.startsWith("application/json"))
+    return null;
+  if (request.headers.get("Origin") !== new URL(request.url).origin)
+    return null;
+  // read at most 20 thousand characters
+  const text = await request.text();
+  if (text.length > 20_000) return null;
+  // parse it
+  try {
+    const data = JSON.parse(text);
+    return data && typeof data === "object" && !Array.isArray(data)
+      ? data
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// the time of the last move in a record, used to catch records longer than the real elapsed time
+function endOf(kind: Kind, data: unknown): number {
+  // a list of moves, each a list starting with a time
+  if (!Array.isArray(data)) return 0;
+  // the needle record is just two times
+  if (kind === "moderate") return Number(data[1]) || 0;
+  // the others end with a move that starts with its time
+  const last = data[data.length - 1];
+  return Array.isArray(last) ? Number(last[0]) || 0 : 0;
 }
 
 // Cloudflare calls this for every /api request
 export default {
   // runs once per request
-  fetch(request: Request): Response {
+  async fetch(request: Request, env: Env): Promise<Response> {
     // pull out the path part of the link
     const { pathname } = new URL(request.url);
-    // only these two doors exist
-    if (pathname !== "/api/map" && pathname !== "/api/sky")
-      return reply({ error: "not found" }, 404);
-    // both can only be read, never written
-    if (request.method !== "GET")
-      return reply({ error: "method not allowed" }, 405);
-    // the sky door sends the season, the weather and the server clock
-    if (pathname === "/api/sky") return reply(skyAt(Date.now()));
-    // the map door sends the map
-    return reply(SAMPLE);
+    // read only doors
+    if (
+      pathname === "/api/map" ||
+      pathname === "/api/sky" ||
+      pathname === "/api/me"
+    ) {
+      // reading only
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      // the sky door sends the season, the weather and the server clock
+      if (pathname === "/api/sky") return reply(skyAt(Date.now()));
+      // the map door sends the map
+      if (pathname === "/api/map") return reply(SAMPLE);
+      // the me door sets the guest cookie and sends the player's public data
+      const g = await guest(request, env);
+      return reply(
+        await db(env).me(g.id),
+        200,
+        g.cookie ? { "Set-Cookie": g.cookie } : undefined,
+      );
+    }
+    // writing doors
+    if (
+      pathname === "/api/claim" ||
+      pathname === "/api/challenge" ||
+      pathname === "/api/submit"
+    ) {
+      // writing only
+      if (request.method !== "POST")
+        return reply({ error: "method not allowed" }, 405);
+      // checked JSON body
+      const data = await body(request);
+      if (!data) return reply({ error: "bad request" }, 400);
+      // the guest, a request without a valid cookie is a new guest and cannot hold an old ticket
+      const g = await guest(request, env);
+      // the database
+      const world = db(env);
+      // cookie header for new guests
+      const extra = g.cookie ? { "Set-Cookie": g.cookie } : undefined;
+
+      // claim a nickname and a home area
+      if (pathname === "/api/claim") {
+        // the nickname after cleaning, the home must be a real area
+        const nickname = cleanNickname(data.nickname);
+        const home = AREA_LIST.find((area) => area.id === data.home)?.id;
+        if (!nickname || !home)
+          return reply({ error: "invalid name or area" }, 400, extra);
+        // try to save it
+        const result = await world.claim(g.id, nickname, home);
+        if (result !== "ok") return reply({ error: result }, 409, extra);
+        // send the fresh public data
+        return reply(await world.me(g.id), 200, extra);
+      }
+
+      // ask for a challenge
+      if (pathname === "/api/challenge") {
+        // only the four known kinds
+        const kind = data.kind;
+        if (
+          kind !== "duel" &&
+          kind !== "easy" &&
+          kind !== "moderate" &&
+          kind !== "hard"
+        )
+          return reply({ error: "bad kind" }, 400, extra);
+        // get a ticket
+        const ticket = await world.begin(g.id, kind);
+        if (ticket === "slow") return reply({ error: "slow down" }, 429, extra);
+        return reply(ticket, 200, extra);
+      }
+
+      // hand in a finished challenge
+      if (typeof data.nonce !== "string")
+        return reply({ error: "bad request" }, 400, extra);
+      // use up the ticket
+      const ticket = await world.finish(g.id, data.nonce);
+      if (!ticket)
+        return reply({ error: "unknown or used ticket" }, 400, extra);
+      // real time since the ticket was issued
+      const elapsed = Date.now() - ticket.issued;
+      // nothing can be finished in under a third of a second or left open for two minutes
+      if (elapsed < 300 || elapsed > DUEL_MS + 120_000)
+        return reply({ error: "bad timing" }, 400, extra);
+      // the record cannot claim to be longer than the time that really passed
+      if (endOf(ticket.kind, data.data) > elapsed + 1500)
+        return reply({ error: "bad timing" }, 400, extra);
+
+      // a duel is replayed on the server
+      if (ticket.kind === "duel") {
+        // a duel cannot end before the round is over
+        if (elapsed < DUEL_MS - 1000)
+          return reply({ error: "bad timing" }, 400, extra);
+        // replay it
+        const result = replayDuel(ticket.seed, data.data);
+        if (!result) return reply({ error: "rejected" }, 400, extra);
+        // add the points
+        const total = await world.award(g.id, "duel", result.score);
+        const out: Outcome = {
+          won: true,
+          points: result.score,
+          splash: 0,
+          total,
+          detail: result,
+        };
+        return reply(out, 200, extra);
+      }
+
+      // a solo challenge is checked by its rules
+      const won = checkSolo(ticket.kind, ticket.seed, data.data);
+      // rewards only on a win
+      const reward = won ? SOLO_REWARD[ticket.kind] : { points: 0, splash: 0 };
+      const total = await world.award(g.id, ticket.kind, reward.points);
+      const out: Outcome = {
+        won,
+        points: reward.points,
+        splash: reward.splash,
+        total,
+      };
+      return reply(out, 200, extra);
+    }
+    // nothing else exists
+    return reply({ error: "not found" }, 404);
   },
 };
