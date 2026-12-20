@@ -1,7 +1,7 @@
 /* bring in Tailwind */
 @import "tailwindcss";
 
-/* custom values, usable as class names, the colours are the daytime map look */
+/* custom values, usable as class names */
 @theme {
   /* headline font, used with font-title */
   --font-title: "Cinzel", serif;
@@ -25,7 +25,7 @@
   --color-land-edge: #d8d1c1;
 }
 
-/* page background matches the water so the map edges blend in */
+/* page background, the sky colours take over once the game loads */
 body {
   /* no gap around the page */
   margin: 0;
@@ -37,9 +37,9 @@ body {
 @utility panel {
   /* dark brown fill with a faint lift at the top */
   background-image: linear-gradient(180deg, #27170d, #040200);
-  /* thin amber frame */
+  /* thin gold frame */
   border: 1px solid #bd6707;
-  /* soft shadow outside and a hairline brown edge inside */
+  /* soft glow outside and a hairline gold edge inside */
   box-shadow:
     0 6px 24px #040200,
     inset 0 0 0 1px #653815;
@@ -89,7 +89,7 @@ body {
 
 /* and light up the name instead */
 .turf-block:focus-visible text {
-  /* yellow letters show where the keyboard is */
+  /* amber letters show where the keyboard is */
   fill: #b45309;
 }
 
@@ -200,5 +200,116 @@ body {
   /* bottom of the screen, drifted sideways */
   to {
     transform: translate(60px, 110vh) rotate(360deg);
+  }
+}
+
+/* the paint edge creeps to its new place slowly */
+.paint-slide {
+  /* a long, calm slide */
+  transition: transform 2.4s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* the colour wash when a block falls */
+.seal-wash {
+  /* fades out over a few seconds */
+  animation: seal-wash 2.8s ease-out forwards;
+  /* taps still reach the block */
+  pointer-events: none;
+}
+
+/* the wash */
+@keyframes seal-wash {
+  /* strong first */
+  0% {
+    opacity: 0.85;
+  }
+  /* then gone */
+  100% {
+    opacity: 0;
+  }
+}
+
+/* the seal stamps down and fades */
+.seal-stamp {
+  /* scale from the middle of the shape itself */
+  transform-box: fill-box;
+  transform-origin: center;
+  /* a heavy thump */
+  animation: seal-stamp 3.4s ease-out forwards;
+  /* taps still reach the block */
+  pointer-events: none;
+}
+
+/* the stamp */
+@keyframes seal-stamp {
+  /* starts big and see through, as if held above the block */
+  0% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  /* lands */
+  18% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  /* stays a moment */
+  75% {
+    opacity: 1;
+  }
+  /* fades */
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* a ring spreads out from the seal as it lands */
+.seal-ring {
+  /* scale from its own middle */
+  transform-box: fill-box;
+  transform-origin: center;
+  /* slow ring */
+  animation: seal-ring 2.4s ease-out 0.5s forwards;
+  /* hidden until its turn */
+  opacity: 0;
+  /* taps still reach the block */
+  pointer-events: none;
+}
+
+/* the ring */
+@keyframes seal-ring {
+  /* small and clear */
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  /* wide and gone */
+  100% {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+/* the raid marker breathes */
+.alert-pulse {
+  /* scale from its own middle */
+  transform-box: fill-box;
+  transform-origin: center;
+  /* slow pulse */
+  animation: alert-pulse 1.6s ease-in-out infinite;
+  /* taps still reach the block */
+  pointer-events: none;
+}
+
+/* the pulse */
+@keyframes alert-pulse {
+  /* normal */
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  /* bigger */
+  50% {
+    transform: scale(1.25);
   }
 }
