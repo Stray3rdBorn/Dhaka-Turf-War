@@ -59,8 +59,8 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
         <div className="mt-3 text-sm">
           {/* when the week ends */}
           <p className="text-xs text-er-amber">
-            This week ends {new Date(board.end).toLocaleString()}. The map
-            resets then.
+            Weekly phase ends: {new Date(board.end).toLocaleString()}. The map
+            resets each phase.
           </p>
           {tab === "players" && (
             <div className="mt-2">
@@ -106,9 +106,7 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
                       {nameOf(g.area)}, {g.members} members
                     </span>
                   </span>
-                  <span>
-                    Contribution: {g.share}%
-                  </span>
+                  <span>Contribution: {g.share}%</span>
                 </p>
               ))}
             </div>
