@@ -19,6 +19,8 @@ type Props = {
   onMe: (me: Me) => void;
   // opens the map
   onPlay: () => void;
+  // opens the dashboard
+  onDashboard: () => void;
   // opens practice
   onPractice: () => void;
   // the season, weather and time line
@@ -59,6 +61,7 @@ export default function MainMenu({
   me,
   onMe,
   onPlay,
+  onDashboard,
   onPractice,
   conditions,
 }: Props) {
@@ -100,13 +103,8 @@ export default function MainMenu({
       </p>
       {/* the framed menu */}
       <div className="panel mt-6 w-full max-w-sm rounded-xl p-4">
-        {/* who is playing, or the claim form */}
-        {me?.nickname ? (
-          <p className="mb-3 text-center text-sm">
-            {me.nickname} from {AREA_LIST.find((a) => a.id === me.home)?.name}.{" "}
-            <span className="text-er-amber">{me.points} pts</span>
-          </p>
-        ) : (
+        {/* the claim form, only for a player without a name */}
+        {me && !me.nickname && (
           <div className="mb-3 rounded-lg border border-er-brown p-3">
             <p className="text-sm">
               Pick a name and your home area. The home area stays until the
@@ -144,9 +142,10 @@ export default function MainMenu({
         {/* the buttons */}
         <div className="flex flex-col gap-2">
           <Item label="Play" primary onClick={onPlay} />
-          <Item label="Practice" note="free, no bullets" onClick={onPractice} />
+          <Item label="Dashboard" onClick={onDashboard} />
           <Item label="Gang" note="soon" />
           <Item label="Leaderboard" note="soon" />
+          <Item label="Practice" onClick={onPractice} />
         </div>
       </div>
     </div>

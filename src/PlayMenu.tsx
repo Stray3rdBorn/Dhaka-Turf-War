@@ -85,7 +85,8 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
         </div>
         {/* honest note */}
         <p className="mt-3 text-xs text-er-amber">
-          Practice is free. Points are saved, the map does not change.
+          Practice is free. It does not count as battle points and the map does
+          not change.
         </p>
       </div>
     </div>
