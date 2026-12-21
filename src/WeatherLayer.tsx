@@ -7,16 +7,16 @@ import type { Sky } from "./sky";
 
 // one tile of falling streaks, x1 y1 x2 y2 for each line, slanted like wind is blowing
 const STREAKS = [
-  [10, 4, 6, 30],
-  [34, 60, 30, 88],
-  [58, 20, 54, 46],
-  [82, 82, 78, 108],
-  [96, 40, 92, 66],
-  [22, 112, 18, 138],
-  [70, 124, 66, 150],
+  [10, 4, 8.6, 15],
+  [34, 60, 32.6, 71],
+  [58, 20, 56.6, 31],
+  [82, 82, 80.6, 93],
+  [96, 40, 94.6, 51],
+  [22, 112, 20.6, 123],
+  [70, 124, 68.6, 135],
 ];
 
-// a layer of rain, size scales the tile so drizzle looks thinner
+// a layer of rain, count scales the tile so drizzle looks thinner
 function Rain({
   speed,
   opacity,
@@ -54,7 +54,7 @@ function Rain({
               x2={x2}
               y2={y2}
               stroke="#cfe0ff"
-              strokeWidth="1.6"
+              strokeWidth="1.4"
               strokeLinecap="round"
             />
           ))}
@@ -94,7 +94,7 @@ export default function WeatherLayer({
   // lightning only in thunder and storm
   const flash = weather === "thunder" || weather === "storm";
   return (
-    // above the map, below the cards, never catches taps
+    // on the sky behind the map, never catches taps
     <div
       aria-hidden
       className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
@@ -117,9 +117,9 @@ export default function WeatherLayer({
         />
       )}
       {/* moving effects are skipped when the player asked for less motion */}
-      {!still && rain && <Rain speed={0.55} opacity={0.5} size={70} />}
-      {!still && rain && <Rain speed={0.8} opacity={0.3} size={110} />}
-      {!still && drizzle && <Rain speed={1.1} opacity={0.22} size={110} />}
+      {!still && rain && <Rain speed={0.32} opacity={0.4} size={70} />}
+      {!still && rain && <Rain speed={0.46} opacity={0.25} size={110} />}
+      {!still && drizzle && <Rain speed={0.65} opacity={0.2} size={110} />}
       {/* lightning flash */}
       {!still && flash && (
         <div className="lightning absolute inset-0 bg-white" />
