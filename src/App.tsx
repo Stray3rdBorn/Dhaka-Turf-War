@@ -9,6 +9,8 @@ import TurfMap from "./TurfMap";
 import BlockCard from "./BlockCard";
 import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
+import Gang from "./Gang";
+import Leaderboard from "./Leaderboard";
 // menu and game screens
 import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
@@ -24,21 +26,6 @@ import SkyBand from "./SkyBand";
 import WeatherLayer from "./WeatherLayer";
 import { skyFor } from "./sky";
 import { useSky } from "./useSky";
-// season names for the title bar
-import { SEASONS, SEASON_ENGLISH } from "../shared/skyState";
-
-// words shown for each weather
-const WEATHER_LABEL = {
-  clear: "Clear",
-  haze: "Hazy",
-  storm: "Storm",
-  drizzle: "Drizzle",
-  rain: "Rain",
-  thunder: "Thunder",
-  clouds: "Cloudy",
-  fog: "Fog",
-  petals: "Breezy",
-};
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
@@ -59,6 +46,14 @@ export default function App() {
   const [practice, setPractice] = useState(false);
   // the dashboard window
   const [dashboard, setDashboard] = useState(false);
+  // the gang page and the leaderboard page
+  const [gangPage, setGangPage] = useState(false);
+  const [board, setBoard] = useState(false);
+  // invite code from a link like /?gang=CODE, the gang page opens on it
+  const [invite, setInvite] = useState<string | null>(() => {
+    const code = new URLSearchParams(window.location.search).get("gang");
+    return code && /^[A-Z0-9]{10}$/.test(code) ? code : null;
+  });
   // the running round, null when none
   const [game, setGame] = useState<ChallengeRequest | null>(null);
   // the current time, ticks every 30 seconds for the bullet timer
@@ -73,8 +68,6 @@ export default function App() {
   const sky = skyFor(hour, server.weather);
   // players who asked their device for less motion get no moving effects
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // clock text like 14:05
-  const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor((hour % 1) * 60)).padStart(2, "0")}`;
   const adjustZoom = (amount: number) =>
     setZoom((current) =>
       Math.min(
@@ -149,8 +142,6 @@ export default function App() {
     box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
   }, [state === null, screen]);
 
-  // season, weather and time as one line
-  const conditions = `${SEASONS[server.season]} (${SEASON_ENGLISH[server.season]}) · ${WEATHER_LABEL[server.weather]} · ${clock}${isWar(now) ? " · WAR HOURS" : ""}`;
   // the first duel waiting on a block this player's team holds, only useful with a bullet in hand
   const raid =
     me?.team && (me.bullets ?? 0) > 0
@@ -176,22 +167,26 @@ export default function App() {
           onMe={setMe}
           onPlay={() => setScreen("map")}
           onDashboard={() => setDashboard(true)}
+          onGang={() => setGangPage(true)}
+          onLeaderboard={() => setBoard(true)}
           onPractice={() => setPractice(true)}
-          conditions={conditions}
         />
       ) : (
         <>
           {/* title bar */}
           <header className="relative z-10 border-b border-er-amber bg-er-black px-4 py-2 shadow-[0_2px_0_0_#653815]">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <h1 className="font-title whitespace-nowrap text-lg font-bold tracking-[0.1em] uppercase">
-                  Dhaka Turf War
-                </h1>
-                <p className="text-[11px] text-er-amber">{conditions}</p>
-              </div>
+              <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
+                Dhaka Turf War
+              </h1>
               {/* bullets and the way back to the menu */}
               <div className="flex items-center gap-2">
+                {/* shown only while the evening war hours run */}
+                {isWar(now) && (
+                  <span className="rounded border border-er-gold px-2 py-0.5 font-title text-xs font-bold tracking-wider text-er-gold">
+                    WAR
+                  </span>
+                )}
                 <p
                   className="text-right text-xs"
                   title="One bullet comes back every hour"
@@ -304,7 +299,21 @@ export default function App() {
         approximate.
       </footer>
       {/* the player dashboard */}
-      {dashboard && !game && <Dashboard onClose={() => setDashboard(false)} />}
+      {dashboard && !game && (
+        <Dashboard me={me} onMe={setMe} onClose={() => setDashboard(false)} />
+      )}
+      {/* the gang page, also opened by an invite link */}
+      {(gangPage || invite) && !game && (
+        <Gang
+          invite={invite}
+          onClose={() => {
+            setGangPage(false);
+            setInvite(null);
+          }}
+        />
+      )}
+      {/* the weekly leaderboards */}
+      {board && !game && <Leaderboard onClose={() => setBoard(false)} />}
       {/* the practice list */}
       {practice && !game && (
         <PlayMenu
