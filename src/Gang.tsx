@@ -40,6 +40,8 @@ export default function Gang({ onClose, invite }: Props) {
   // the create form
   const [name, setName] = useState("");
   const [open, setOpen] = useState(true);
+  // the invite code copied to the clipboard
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   // the typed invite code
   const [code, setCode] = useState("");
 
@@ -246,8 +248,50 @@ export default function Gang({ onClose, invite }: Props) {
             </div>
           )}
           {gang.rank === LEADER && gang.code && (
-            <p className="mt-1 text-xs text-er-amber">
-              Invite code {gang.code}
+            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-er-amber">
+              <span>Invite code:</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const inviteCode = gang.code;
+                  if (!inviteCode) return;
+                  try {
+                    await navigator.clipboard.writeText(inviteCode);
+                    setNote("");
+                    setCopiedCode(inviteCode);
+                  } catch {
+                    setCopiedCode(null);
+                    setNote("Could not copy invite code.");
+                  }
+                }}
+                className="cursor-pointer rounded transition-colors hover:text-er-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-er-gold"
+                aria-label={
+                  copiedCode === gang.code
+                    ? `Invite code ${gang.code} copied`
+                    : `Copy invite code ${gang.code}`
+                }
+              >
+                {gang.code}
+              </button>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className={`h-4 w-4 ${copiedCode === gang.code ? "text-green-500" : ""}`}
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.5"
+              >
+                {copiedCode === gang.code ? (
+                  <path d="m3 8 3.2 3.2L13 4.5" />
+                ) : (
+                  <>
+                    <path d="M5 5h8v9H5z" />
+                    <path d="M3 11H2V2h9v1" />
+                  </>
+                )}
+              </svg>
             </p>
           )}
           {/* the members */}
