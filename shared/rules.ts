@@ -28,6 +28,23 @@ export const DEFEND_LOSS = 5;
 // how long defenders have to answer a duel
 export const DUEL_WINDOW_MS = 3_600_000;
 
+// the evening war hours in Dhaka time, 6 to 8 pm
+export const WAR_START = 18;
+export const WAR_END = 20;
+// hits are this much stronger during the war hours
+export const WAR_BONUS = 1.5;
+// after losing a duel on a block the attacker cannot hit it for six hours
+export const LOCKOUT_MS = 21_600_000;
+// points a defender earns for holding a block
+export const DEFEND_POINTS = 100;
+
+// true when the given moment, in milliseconds, falls inside the war hours in Dhaka (UTC+6)
+export const isWar = (now: number): boolean => {
+  // hour of the day in Dhaka
+  const hour = ((now + 6 * 3_600_000) % 86_400_000) / 3_600_000;
+  return hour >= WAR_START && hour < WAR_END;
+};
+
 // true when two blocks touch
 export const touches = (a: string, b: string): boolean =>
   BORDER_LIST.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
@@ -37,11 +54,14 @@ export function strength(
   team: string,
   area: string,
   ownerIsHome: boolean,
+  war = false,
 ): number {
   // neighbour bonus
   let factor = team === area || touches(team, area) ? NEAR_BONUS : 1;
   // home defence
   if (ownerIsHome && team !== area) factor *= HOME_DEFENCE;
+  // war hours make every hit stronger
+  if (war) factor *= WAR_BONUS;
   // done
   return factor;
 }
