@@ -17,6 +17,8 @@ export type Me = {
   bullets: number;
   // when the next bullet arrives in milliseconds, null when full
   nextBullet: number | null;
+  // true when the weekly reset lets this player change the home area once
+  homeOpen: boolean;
   // when this player last hit each block, by area id
   hits: Record<string, number>;
 };

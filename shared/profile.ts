@@ -31,7 +31,7 @@ export type Profile = {
   // battle points, practice not included
   points: number;
   // the gang, filled in when gangs exist
-  gang: { name: string } | null;
+  gang: { name: string; rank: number } | null;
   // attack counts
   attacks: { total: number; perDay: number; today: number };
   // solo results per difficulty

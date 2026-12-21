@@ -45,6 +45,15 @@ export const isWar = (now: number): boolean => {
   return hour >= WAR_START && hour < WAR_END;
 };
 
+// one week in milliseconds
+export const WEEK_MS = 7 * 86_400_000;
+// a reference Friday at 11:59 PM in Dhaka (17:59 UTC), every week starts on one of these
+const WEEK_REF = Date.UTC(2026, 11, 18, 17, 59);
+
+// when the week that contains a moment began, the weekly reset happens at this time
+export const weekStart = (now: number): number =>
+  WEEK_REF + Math.floor((now - WEEK_REF) / WEEK_MS) * WEEK_MS;
+
 // true when two blocks touch
 export const touches = (a: string, b: string): boolean =>
   BORDER_LIST.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
