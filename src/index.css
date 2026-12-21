@@ -313,3 +313,35 @@ body {
     transform: scale(1.25);
   }
 }
+
+/* custom scrollbars in the game colours, Chrome, Edge and Safari */
+::-webkit-scrollbar {
+  /* slim bars */
+  width: 10px;
+  height: 10px;
+}
+/* the track is the darkest colour */
+::-webkit-scrollbar-track {
+  background: #040200;
+}
+/* the thumb is brown with a dark rim so it looks inset */
+::-webkit-scrollbar-thumb {
+  background: #653815;
+  border: 2px solid #040200;
+  border-radius: 6px;
+}
+/* the thumb lights up under the finger or mouse */
+::-webkit-scrollbar-thumb:hover {
+  background: #bd6707;
+}
+/* the corner where two bars meet */
+::-webkit-scrollbar-corner {
+  background: #040200;
+}
+/* Firefox has no pseudo elements, it gets its own two colours, Chrome would ignore the pseudo bars if it saw these */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #bd6707 #040200;
+  }
+}
