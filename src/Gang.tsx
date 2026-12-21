@@ -264,7 +264,7 @@ export default function Gang({ onClose, invite }: Props) {
                     setNote("Could not copy invite code.");
                   }
                 }}
-                className="cursor-pointer rounded transition-colors hover:text-er-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-er-gold"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded transition-colors hover:text-er-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-er-gold"
                 aria-label={
                   copiedCode === gang.code
                     ? `Invite code ${gang.code} copied`
@@ -272,26 +272,26 @@ export default function Gang({ onClose, invite }: Props) {
                 }
               >
                 {gang.code}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  className={`h-4 w-4 ${copiedCode === gang.code ? "text-green-500" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                >
+                  {copiedCode === gang.code ? (
+                    <path d="m3 8 3.2 3.2L13 4.5" />
+                  ) : (
+                    <>
+                      <path d="M5 5h8v9H5z" />
+                      <path d="M3 11H2V2h9v1" />
+                    </>
+                  )}
+                </svg>
               </button>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                className={`h-4 w-4 ${copiedCode === gang.code ? "text-green-500" : ""}`}
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.5"
-              >
-                {copiedCode === gang.code ? (
-                  <path d="m3 8 3.2 3.2L13 4.5" />
-                ) : (
-                  <>
-                    <path d="M5 5h8v9H5z" />
-                    <path d="M3 11H2V2h9v1" />
-                  </>
-                )}
-              </svg>
             </p>
           )}
           {/* the members */}
