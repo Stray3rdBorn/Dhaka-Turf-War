@@ -107,7 +107,7 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
                     </span>
                   </span>
                   <span>
-                    {g.share}% of {nameOf(g.area)}
+                    Contribution: {g.share}%
                   </span>
                 </p>
               ))}
