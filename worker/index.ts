@@ -192,6 +192,28 @@ export default {
     // pull out the path part of the link
     const { pathname } = new URL(request.url);
     // read only doors
+    // the profile door sends one player's profile, a name in the query picks a player, no name means the caller
+    if (pathname === "/api/profile") {
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      const world = db(env);
+      const asked = new URL(request.url).searchParams.get("name");
+      const g = await guest(request, env);
+      const extra = g.cookie ? { "Set-Cookie": g.cookie } : undefined;
+      // a named lookup goes through the same name rules as a claim
+      const id =
+        asked === null
+          ? g.id
+          : (() => {
+              const n = cleanNickname(asked);
+              return n ? n : null;
+            })();
+      const owner = asked === null ? id : id ? await world.idOf(id) : null;
+      const profile = owner ? await world.profile(owner) : null;
+      return profile
+        ? reply(profile, 200, extra)
+        : reply({ error: "no profile" }, 404, extra);
+    }
     if (
       pathname === "/api/map" ||
       pathname === "/api/sky" ||
@@ -294,7 +316,9 @@ export default {
         const result = replayDuel(ticket.seed, data.data);
         if (!result) return reply({ error: "rejected" }, 400, extra);
         // add the points
-        const total = await world.award(g.id, "duel", result.score);
+        // a round with no block and no duel behind it is practice, it never counts as battle points
+        const practice = ticket.ref === null && ticket.duel === null;
+        const total = await world.award(g.id, "duel", result.score, !practice);
         // the base answer
         const out: Outcome = {
           won: true,
@@ -311,12 +335,25 @@ export default {
           out.defended = verdict.defended;
           out.won = verdict.defended;
           out.flipped = verdict.flipped;
+          // the defence bonus counts in the answer
+          out.points += verdict.bonus;
+          out.total = verdict.total;
         } else if (ticket.ref) {
           // an attack waits for defenders
           await world.postDuel(g.id, ticket.ref, result.score, ticket.mult);
           out.area = ticket.ref;
           out.pending = true;
-        }
+        } else
+          await world.note(
+            g.id,
+            "practice",
+            "duel",
+            null,
+            result.score,
+            0,
+            0,
+            "done",
+          );
         return reply(out, 200, extra);
       }
 
@@ -324,7 +361,14 @@ export default {
       const won = checkSolo(ticket.kind, ticket.seed, data.data);
       // rewards only on a win
       const reward = won ? SOLO_REWARD[ticket.kind] : { points: 0, splash: 0 };
-      const total = await world.award(g.id, ticket.kind, reward.points);
+      // no block behind it means practice, it never counts as battle points
+      const practice = !ticket.ref;
+      const total = await world.award(
+        g.id,
+        ticket.kind,
+        reward.points,
+        !practice,
+      );
       const out: Outcome = {
         won,
         points: reward.points,
@@ -344,7 +388,28 @@ export default {
           out.splash = push.gain;
           out.flipped = push.flipped;
         } else out.splash = 0;
-      }
+        // the log line for this attack
+        await world.note(
+          g.id,
+          "attack",
+          ticket.kind,
+          ticket.ref,
+          0,
+          reward.points,
+          out.splash,
+          won ? "won" : "lost",
+        );
+      } else
+        await world.note(
+          g.id,
+          "practice",
+          ticket.kind,
+          null,
+          0,
+          reward.points,
+          0,
+          "done",
+        );
       return reply(out, 200, extra);
     }
     // nothing else exists

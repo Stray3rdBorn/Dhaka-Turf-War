@@ -14,16 +14,21 @@ import {
   BULLET_MS,
   COOLDOWN_MS,
   DEFEND_LOSS,
+  DEFEND_POINTS,
   DUEL_GAIN,
   DUEL_WINDOW_MS,
   FLOOR,
   FULL_MS,
+  LOCKOUT_MS,
   REDUCED,
   SHIELD_MS,
+  isWar,
   strength,
 } from "../shared/rules";
 // the challenge kinds and solo rewards
 import { SOLO_REWARD, type Kind } from "../shared/solo";
+// the profile shape
+import type { AreaStat, Profile, Record3, SoloStat } from "../shared/profile";
 
 // a challenge as it sits in the database
 export type StoredChallenge = {
@@ -81,6 +86,14 @@ export class World extends DurableObject<Env> {
       // duels: attacks waiting for a defender
       sql.exec(
         `CREATE TABLE IF NOT EXISTS duels (id INTEGER PRIMARY KEY AUTOINCREMENT, area TEXT NOT NULL, attacker TEXT NOT NULL, team TEXT NOT NULL, score INTEGER NOT NULL, gain REAL NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL, defender TEXT, defend_at INTEGER)`,
+      );
+      // lockouts: a player who lost a duel on a block cannot hit it until the time runs out
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS lockouts (player TEXT NOT NULL, area TEXT NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (player, area))`,
+      );
+      // log: one row per attack, defence or practice round, the profile is built from it
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, area TEXT, score INTEGER NOT NULL, points INTEGER NOT NULL, splash REAL NOT NULL, result TEXT NOT NULL, duel INTEGER, at INTEGER NOT NULL)`,
       );
       // events: the news feed
       sql.exec(
@@ -308,12 +321,22 @@ export class World extends DurableObject<Env> {
         area: string;
         team: string;
         gain: number;
-      }>(`SELECT id, area, team, gain FROM duels WHERE created < ? AND (state = 'pending' OR (state = 'defending' AND defend_at < ?))`, now - DUEL_WINDOW_MS, now - 180_000)
+      }>(
+        `SELECT id, area, team, gain FROM duels WHERE created < ? AND (state = 'pending' OR (state = 'defending' AND defend_at < ?))`,
+        now - DUEL_WINDOW_MS,
+        now - 180_000,
+      )
       .toArray();
     // each one lands
     for (const d of rows) {
-      this.push(d.area, d.team, d.gain, now);
+      const landed = this.push(d.area, d.team, d.gain, now);
       this.sql.exec(`UPDATE duels SET state = 'landed' WHERE id = ?`, d.id);
+      // the attacker's log line becomes a win with the real push
+      this.sql.exec(
+        `UPDATE log SET result = 'won', splash = ? WHERE duel = ? AND role = 'attack'`,
+        landed.gain,
+        d.id,
+      );
     }
   }
 
@@ -393,7 +416,11 @@ export class World extends DurableObject<Env> {
       this.sql
         .exec<{
           n: number;
-        }>("SELECT COUNT(*) AS n FROM challenges WHERE player = ? AND issued > ?", id, now - 60_000)
+        }>(
+          "SELECT COUNT(*) AS n FROM challenges WHERE player = ? AND issued > ?",
+          id,
+          now - 60_000,
+        )
         .one().n >= 12
     )
       return "slow";
@@ -414,6 +441,17 @@ export class World extends DurableObject<Env> {
       const b = this.blockOf(block);
       if (b.owner === player.team) return "yours";
       if (b.lockedUntil > now) return "shielded";
+      // a player who lost a duel here is locked out for a while
+      const ban = this.sql
+        .exec<{
+          until: number;
+        }>(
+          "SELECT until FROM lockouts WHERE player = ? AND area = ?",
+          id,
+          block,
+        )
+        .toArray()[0];
+      if (ban && ban.until > now) return "locked";
       // one waiting duel per block
       if (
         kind === "duel" &&
@@ -456,7 +494,10 @@ export class World extends DurableObject<Env> {
           team: string;
           state: string;
           defend_at: number | null;
-        }>("SELECT area, team, state, defend_at FROM duels WHERE id = ?", defend)
+        }>(
+          "SELECT area, team, state, defend_at FROM duels WHERE id = ?",
+          defend,
+        )
         .toArray()[0];
       if (
         !d ||
@@ -518,8 +559,25 @@ export class World extends DurableObject<Env> {
     return rows[0];
   }
 
+  // gives one bullet back, never above the maximum
+  private refund(id: string, now: number): void {
+    // bring the stock up to date first
+    const have = this.stock(id, now).bullets;
+    // a full hand stays as it is
+    if (have >= BULLET_MAX) return;
+    // one more, and a now full hand restarts the clock
+    this.sql.exec(
+      "UPDATE players SET bullets = ?, bullet_clock = CASE WHEN ? >= ? THEN ? ELSE bullet_clock END WHERE id = ?",
+      have + 1,
+      have + 1,
+      BULLET_MAX,
+      now,
+      id,
+    );
+  }
+
   // adds points and writes the run into the history, returns the new total
-  award(id: string, kind: Kind, points: number): number {
+  award(id: string, kind: Kind, points: number, battle = true): number {
     // history line
     this.sql.exec(
       "INSERT INTO runs (player, kind, points, at) VALUES (?, ?, ?, ?)",
@@ -528,22 +586,55 @@ export class World extends DurableObject<Env> {
       points,
       Date.now(),
     );
-    // add to the total
-    this.sql.exec(
-      "UPDATE players SET points = points + ? WHERE id = ?",
-      points,
-      id,
-    );
+    // add to the total, practice never counts
+    if (battle)
+      this.sql.exec(
+        "UPDATE players SET points = points + ? WHERE id = ?",
+        points,
+        id,
+      );
     // read the new total
     return this.sql
       .exec<{ points: number }>("SELECT points FROM players WHERE id = ?", id)
       .one().points;
   }
 
+  // writes one line into the battle log
+  note(
+    id: string,
+    role: "attack" | "defend" | "practice",
+    kind: Kind,
+    area: string | null,
+    score: number,
+    points: number,
+    splash: number,
+    result: string,
+    duel: number | null = null,
+  ): void {
+    this.sql.exec(
+      "INSERT INTO log (player, role, kind, area, score, points, splash, result, duel, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id,
+      role,
+      kind,
+      area,
+      score,
+      points,
+      splash,
+      result,
+      duel,
+      Date.now(),
+    );
+  }
+
   // the strength of a hit by a player's team on a block
   private factor(team: string, area: string): number {
     // a block still held by its own team defends a bit better
-    return strength(team, area, this.blockOf(area).owner === area);
+    return strength(
+      team,
+      area,
+      this.blockOf(area).owner === area,
+      isWar(Date.now()),
+    );
   }
 
   // a won solo attack lands on the block
@@ -575,15 +666,21 @@ export class World extends DurableObject<Env> {
     const gain =
       Math.round(DUEL_GAIN * mult * this.factor(team, area) * 10) / 10;
     // store it
-    this.sql.exec(
-      `INSERT INTO duels (area, attacker, team, score, gain, created, state) VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-      area,
-      id,
-      team,
-      score,
-      gain,
-      Date.now(),
-    );
+    const duelId = this.sql
+      .exec<{
+        id: number;
+      }>(
+        `INSERT INTO duels (area, attacker, team, score, gain, created, state) VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id`,
+        area,
+        id,
+        team,
+        score,
+        gain,
+        Date.now(),
+      )
+      .one().id;
+    // the attacker's log line waits for the result
+    this.note(id, "attack", "duel", area, score, score, 0, "pending", duelId);
   }
 
   // a defender finished the round, decides the duel
@@ -591,17 +688,27 @@ export class World extends DurableObject<Env> {
     id: string,
     duelId: number,
     score: number,
-  ): { defended: boolean; area: string; flipped: boolean } | null {
+  ): {
+    defended: boolean;
+    area: string;
+    flipped: boolean;
+    bonus: number;
+    total: number;
+  } | null {
     // the duel must be locked by this defender
     const d = this.sql
       .exec<{
         area: string;
+        attacker: string;
         team: string;
         score: number;
         gain: number;
         state: string;
         defender: string;
-      }>("SELECT area, team, score, gain, state, defender FROM duels WHERE id = ?", duelId)
+      }>(
+        "SELECT area, attacker, team, score, gain, state, defender FROM duels WHERE id = ?",
+        duelId,
+      )
       .toArray()[0];
     // too late or not yours
     if (!d || d.state !== "defending" || d.defender !== id) return null;
@@ -613,11 +720,190 @@ export class World extends DurableObject<Env> {
       const owner = this.blockOf(d.area).owner;
       this.push(d.area, owner, DEFEND_LOSS, now, d.team);
       this.sql.exec(`UPDATE duels SET state = 'defended' WHERE id = ?`, duelId);
-      return { defended: true, area: d.area, flipped: false };
+      // the attacker cannot come back to this block for six hours
+      this.sql.exec(
+        "INSERT OR REPLACE INTO lockouts (player, area, until) VALUES (?, ?, ?)",
+        d.attacker,
+        d.area,
+        now + LOCKOUT_MS,
+      );
+      // the defender gets the bullet back and bonus points
+      this.refund(id, now);
+      const total = this.award(id, "duel", DEFEND_POINTS);
+      // a tie is a draw in the stats, the defender still holds the block
+      const tie = score === d.score;
+      this.sql.exec(
+        `UPDATE log SET result = ? WHERE duel = ? AND role = 'attack'`,
+        tie ? "draw" : "lost",
+        duelId,
+      );
+      this.note(
+        id,
+        "defend",
+        "duel",
+        d.area,
+        score,
+        score + DEFEND_POINTS,
+        0,
+        tie ? "draw" : "won",
+        duelId,
+      );
+      return {
+        defended: true,
+        area: d.area,
+        flipped: false,
+        bonus: DEFEND_POINTS,
+        total,
+      };
     }
     // the attacker wins and the push lands
     const result = this.push(d.area, d.team, d.gain, now);
     this.sql.exec(`UPDATE duels SET state = 'landed' WHERE id = ?`, duelId);
-    return { defended: false, area: d.area, flipped: result.flipped };
+    // the attacker won, the defender lost
+    this.sql.exec(
+      `UPDATE log SET result = 'won', splash = ? WHERE duel = ? AND role = 'attack'`,
+      result.gain,
+      duelId,
+    );
+    this.note(id, "defend", "duel", d.area, score, score, 0, "lost", duelId);
+    return {
+      defended: false,
+      area: d.area,
+      flipped: result.flipped,
+      bonus: 0,
+      total: this.me(id).points,
+    };
+  }
+
+  // finds a player id by nickname
+  idOf(nickname: string): string | null {
+    return (
+      this.sql
+        .exec<{
+          id: string;
+        }>("SELECT id FROM players WHERE nickname = ?", nickname)
+        .toArray()[0]?.id ?? null
+    );
+  }
+
+  // builds the profile of a claimed player, null when the player has no name yet
+  profile(id: string): Profile | null {
+    // the player row
+    const p = this.sql
+      .exec<{
+        nickname: string | null;
+        home: string | null;
+        points: number;
+        created: number;
+      }>("SELECT nickname, home, points, created FROM players WHERE id = ?", id)
+      .toArray()[0];
+    if (!p || !p.nickname || !p.home) return null;
+    // current time and the start of today in Dhaka
+    const now = Date.now();
+    const dayStart = now - ((now + 6 * 3_600_000) % 86_400_000);
+    // one number from one query
+    const num = (query: string, ...args: unknown[]): number =>
+      this.sql.exec<{ n: number | null }>(query, ...args).one().n ?? 0;
+    // attacks, solo and duel together
+    const total = num(
+      `SELECT COUNT(*) n FROM log WHERE player = ? AND role = 'attack'`,
+      id,
+    );
+    const today = num(
+      `SELECT COUNT(*) n FROM log WHERE player = ? AND role = 'attack' AND at >= ?`,
+      id,
+      dayStart,
+    );
+    // days since joining, today counts as the first day
+    const days = Math.max(1, Math.ceil((now - p.created) / 86_400_000));
+    // solo results by difficulty for a role
+    const soloOf = (
+      role: string,
+    ): Record<"easy" | "moderate" | "hard", SoloStat> => {
+      const out = {
+        easy: { played: 0, won: 0 },
+        moderate: { played: 0, won: 0 },
+        hard: { played: 0, won: 0 },
+      };
+      for (const r of this.sql.exec<{
+        kind: "easy" | "moderate" | "hard";
+        n: number;
+        w: number;
+      }>(
+        `SELECT kind, COUNT(*) n, SUM(result IN ('won', 'done') AND points > 0) w FROM log WHERE player = ? AND role = ? AND kind != 'duel' GROUP BY kind`,
+        id,
+        role,
+      ))
+        out[r.kind] = { played: r.n, won: r.w ?? 0 };
+      return out;
+    };
+    // duel results for a role
+    const duelOf = (role: string): Record3 & { pending: number } => {
+      const out = { won: 0, draw: 0, lost: 0, pending: 0 };
+      for (const r of this.sql.exec<{
+        result: "won" | "draw" | "lost" | "pending";
+        n: number;
+      }>(
+        `SELECT result, COUNT(*) n FROM log WHERE player = ? AND role = ? AND kind = 'duel' GROUP BY result`,
+        id,
+        role,
+      ))
+        out[r.result] = r.n;
+      return out;
+    };
+    // contribution per block
+    const rows = this.sql
+      .exec<{
+        area: string;
+        attacks: number;
+        splash: number;
+        defends: number;
+      }>(
+        `SELECT area, SUM(role = 'attack') attacks, SUM(CASE WHEN role = 'attack' THEN splash ELSE 0 END) splash, SUM(role = 'defend') defends FROM log WHERE player = ? AND role IN ('attack', 'defend') AND area IS NOT NULL GROUP BY area ORDER BY splash DESC, attacks DESC`,
+        id,
+      )
+      .toArray();
+    const all = rows.reduce((a, r) => a + r.splash, 0);
+    const areas: AreaStat[] = rows.map((r) => ({
+      area: r.area,
+      attacks: r.attacks,
+      splash: Math.round(r.splash * 10) / 10,
+      share: all > 0 ? Math.round((r.splash / all) * 1000) / 10 : 0,
+      defends: r.defends,
+    }));
+    // duel scores from attacks and defences, never practice
+    const { atk, def, ...rest } = {
+      atk: duelOf("attack"),
+      def: duelOf("defend"),
+      average: Math.round(
+        num(
+          `SELECT AVG(score) n FROM log WHERE player = ? AND kind = 'duel' AND role IN ('attack', 'defend')`,
+          id,
+        ),
+      ),
+      best: num(
+        `SELECT MAX(score) n FROM log WHERE player = ? AND kind = 'duel' AND role IN ('attack', 'defend')`,
+        id,
+      ),
+    };
+    // done
+    return {
+      nickname: p.nickname,
+      home: p.home,
+      joined: p.created,
+      points: p.points,
+      gang: null,
+      attacks: { total, perDay: Math.round((total / days) * 10) / 10, today },
+      solo: soloOf("attack"),
+      duel: { attack: atk, defend: def, ...rest },
+      areas,
+      practice: {
+        duelBest: num(
+          `SELECT MAX(score) n FROM log WHERE player = ? AND role = 'practice' AND kind = 'duel'`,
+          id,
+        ),
+        solo: soloOf("practice"),
+      },
+    };
   }
 }
