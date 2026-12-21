@@ -1,7 +1,13 @@
 // the practice list, free rounds that use no bullets and do not move the map
 
+// React tools
+import { useEffect, useState } from "react";
 // splash numbers
 import { SOLO_REWARD } from "../shared/solo";
+// the profile shape
+import type { Profile } from "../shared/profile";
+// server helper
+import { call } from "./api";
 
 // what the list needs
 type Props = {
@@ -37,6 +43,17 @@ function Choice({
 
 // the list
 export default function PlayMenu({ onPlay, onClose }: Props) {
+  // the practice bests, stay empty for a player without a name
+  const [best, setBest] = useState<Profile["practice"] | null>(null);
+  // load once when the list opens
+  useEffect(() => {
+    call<Profile>("/api/profile")
+      .then((p) => setBest(p.practice))
+      .catch(() => setBest(null));
+  }, []);
+  // a solo best is the reward of the round, 0 until the first win
+  const soloBest = (k: "easy" | "moderate" | "hard") =>
+    best && best.solo[k].won > 0 ? SOLO_REWARD[k].points : 0;
   return (
     // dark cover, a tap outside closes it
     <div
@@ -83,6 +100,15 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
             onClick={() => onPlay("hard")}
           />
         </div>
+        {/* personal bests from practice */}
+        {best && (
+          <div className="mt-3 border-t border-er-brown pt-2 text-sm">
+            <p>Personal Best (Duel): {best.duelBest}</p>
+            <p>Personal Best (Rhythm Tap): {soloBest("easy")}</p>
+            <p>Personal Best (Needle Stop): {soloBest("moderate")}</p>
+            <p>Personal Best (Stencil Trace): {soloBest("hard")}</p>
+          </div>
+        )}
         {/* honest note */}
         <p className="mt-3 text-xs text-er-amber">
           Practice is free. It does not count as battle points and the map does
