@@ -203,7 +203,7 @@ export default function Gang({ onClose, invite }: Props) {
           </p>
           <p className="text-er-amber">
             {nameOf(gang.area)} · {gang.open ? "Open" : "Closed"} ·{" "}
-            {gang.members.length}/{GANG_MAX} members · you are{" "}
+            {gang.members.length}/{GANG_MAX} members · You are{" "}
             {RANKS[gang.rank]}
           </p>
           {/* the leader's tools */}
