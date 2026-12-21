@@ -8,11 +8,21 @@ import { AREA_LIST } from "../shared/mapGraph";
 import type { Profile } from "../shared/profile";
 // server helper
 import { call } from "./api";
+// the shared wide window
+import Page from "./Page";
+// gang ranks
+import { RANKS } from "../shared/gang";
+// the player shape
+import type { Me } from "../shared/api";
 
 // what the dashboard needs
 type Props = {
   // closes it
   onClose: () => void;
+  // the player changed, for example after a home change
+  onMe: (me: Me) => void;
+  // the current player
+  me: Me | null;
 };
 
 // finds the display name for an id
@@ -53,7 +63,9 @@ function Row({ label, value }: { label: string; value: string | number }) {
 }
 
 // the dashboard
-export default function Dashboard({ onClose }: Props) {
+export default function Dashboard({ onClose, onMe, me }: Props) {
+  // the home area picked for the weekly change
+  const [newHome, setNewHome] = useState("");
   // the loaded profile
   const [p, setP] = useState<Profile | null>(null);
   // problem text
@@ -78,28 +90,8 @@ export default function Dashboard({ onClose }: Props) {
   ] as const;
 
   return (
-    // dark cover, a tap outside closes it
-    <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-er-black/80 p-3"
-      onClick={onClose}
-    >
-      <div
-        className="panel max-h-full w-full max-w-md overflow-y-auto rounded-xl p-4 text-ink"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* title and close */}
-        <div className="flex items-center justify-between">
-          <h2 className="font-title text-2xl font-bold tracking-wider">
-            Dashboard
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
-          >
-            Close
-          </button>
-        </div>
+    <Page title="Dashboard" onClose={onClose}>
+      <div>
         {problem && <p className="mt-3 text-sm text-er-amber">{problem}</p>}
         {!p && !problem && <p className="mt-3 text-sm">Loading...</p>}
         {p && (
@@ -112,9 +104,46 @@ export default function Dashboard({ onClose }: Props) {
               Home {nameOf(p.home)} · joined{" "}
               {new Date(p.joined).toLocaleDateString()}
             </p>
+            {/* the weekly home change */}
+            {me?.homeOpen && (
+              <Section title="New week">
+                <p className="text-er-amber">
+                  The map was reset. You can change your home area once.
+                </p>
+                <select
+                  value={newHome}
+                  onChange={(e) => setNewHome(e.target.value)}
+                  className="mt-2 rounded-md border border-er-amber bg-er-black px-2 py-1 text-ink"
+                >
+                  <option value="">Keep {nameOf(p.home)}</option>
+                  {AREA_LIST.filter((a) => a.id !== p.home).map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!newHome}
+                  onClick={() =>
+                    call<Me>("/api/rehome", { home: newHome })
+                      .then((m) => {
+                        onMe(m);
+                        onClose();
+                      })
+                      .catch(() =>
+                        setProblem("Could not change the home area."),
+                      )
+                  }
+                  className="btn ml-2 rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider disabled:opacity-40"
+                >
+                  Change
+                </button>
+              </Section>
+            )}
             <Section title="Gang">
               {p.gang ? (
-                p.gang.name
+                `${p.gang.name}, ${RANKS[p.gang.rank]}`
               ) : (
                 <span className="text-er-amber">No gang yet</span>
               )}
@@ -179,6 +208,6 @@ export default function Dashboard({ onClose }: Props) {
           </>
         )}
       </div>
-    </div>
+    </Page>
   );
 }
