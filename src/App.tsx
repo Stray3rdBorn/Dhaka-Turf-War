@@ -7,6 +7,8 @@ import type { MapState } from "../shared/mapState";
 // the pieces of the screen
 import TurfMap from "./TurfMap";
 import BlockCard from "./BlockCard";
+import RaidBanner from "./RaidBanner";
+import Dashboard from "./Dashboard";
 // menu and game screens
 import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
@@ -15,7 +17,7 @@ import SoloGame from "./SoloGame";
 // player data shape and server helpers
 import type { ChallengeRequest, Me } from "../shared/api";
 import { call } from "./api";
-import { BULLET_MAX } from "../shared/rules";
+import { BULLET_MAX, isWar } from "../shared/rules";
 
 // sky pieces
 import SkyBand from "./SkyBand";
@@ -55,6 +57,8 @@ export default function App() {
   const [screen, setScreen] = useState<"menu" | "map">("menu");
   // the practice list
   const [practice, setPractice] = useState(false);
+  // the dashboard window
+  const [dashboard, setDashboard] = useState(false);
   // the running round, null when none
   const [game, setGame] = useState<ChallengeRequest | null>(null);
   // the current time, ticks every 30 seconds for the bullet timer
@@ -146,7 +150,14 @@ export default function App() {
   }, [state === null, screen]);
 
   // season, weather and time as one line
-  const conditions = `${SEASONS[server.season]} (${SEASON_ENGLISH[server.season]}) · ${WEATHER_LABEL[server.weather]} · ${clock}`;
+  const conditions = `${SEASONS[server.season]} (${SEASON_ENGLISH[server.season]}) · ${WEATHER_LABEL[server.weather]} · ${clock}${isWar(now) ? " · WAR HOURS" : ""}`;
+  // the first duel waiting on a block this player's team holds, only useful with a bullet in hand
+  const raid =
+    me?.team && (me.bullets ?? 0) > 0
+      ? state?.duels.find(
+          (d) => d.expires > now && state.blocks[d.area]?.owner === me.team,
+        )
+      : undefined;
   // minutes until the next bullet
   const nextIn = me?.nextBullet
     ? Math.max(1, Math.ceil((me.nextBullet - now) / 60_000))
@@ -164,6 +175,7 @@ export default function App() {
           me={me}
           onMe={setMe}
           onPlay={() => setScreen("map")}
+          onDashboard={() => setDashboard(true)}
           onPractice={() => setPractice(true)}
           conditions={conditions}
         />
@@ -291,6 +303,8 @@ export default function App() {
         (ODbL). Banani, Banasree, Malibagh and Bashundhara outlines are
         approximate.
       </footer>
+      {/* the player dashboard */}
+      {dashboard && !game && <Dashboard onClose={() => setDashboard(false)} />}
       {/* the practice list */}
       {practice && !game && (
         <PlayMenu
@@ -304,9 +318,18 @@ export default function App() {
           id={selected}
           state={state}
           me={me}
+          war={isWar(now)}
           onClose={() => setSelected(null)}
           onAttack={(kind) => setGame({ kind, block: selected })}
           onDefend={(duelId) => setGame({ kind: "duel", defend: duelId })}
+        />
+      )}
+      {/* the raid alert shows on the menu and the map */}
+      {raid && !game && (
+        <RaidBanner
+          duel={raid}
+          now={now}
+          onDefend={() => setGame({ kind: "duel", defend: raid.id })}
         />
       )}
       {/* the running round sits on top of everything */}
