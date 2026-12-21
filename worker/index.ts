@@ -214,6 +214,29 @@ export default {
         ? reply(profile, 200, extra)
         : reply({ error: "no profile" }, 404, extra);
     }
+    // the gang door sends the caller's gang or the open gangs of the caller's area, a code in the query shows what an invite leads to
+    if (pathname === "/api/gang" && request.method === "GET") {
+      const world = db(env);
+      const g = await guest(request, env);
+      const extra = g.cookie ? { "Set-Cookie": g.cookie } : undefined;
+      const code = new URL(request.url).searchParams.get("code");
+      // invite codes are ten letters and digits, anything else is refused early
+      if (code !== null) {
+        const line = /^[A-Z0-9]{10}$/.test(code)
+          ? await world.gangByCode(code)
+          : null;
+        return line
+          ? reply(line, 200, extra)
+          : reply({ error: "nogang" }, 404, extra);
+      }
+      return reply(await world.gangInfo(g.id), 200, extra);
+    }
+    // the weekly boards, public
+    if (pathname === "/api/leaderboard") {
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      return reply(await db(env).leaderboard());
+    }
     if (
       pathname === "/api/map" ||
       pathname === "/api/sky" ||
@@ -238,7 +261,9 @@ export default {
     if (
       pathname === "/api/claim" ||
       pathname === "/api/challenge" ||
-      pathname === "/api/submit"
+      pathname === "/api/submit" ||
+      pathname === "/api/gang" ||
+      pathname === "/api/rehome"
     ) {
       // writing only
       if (request.method !== "POST")
@@ -264,6 +289,44 @@ export default {
         const result = await world.claim(g.id, nickname, home);
         if (result !== "ok") return reply({ error: result }, 409, extra);
         // send the fresh public data
+        return reply(await world.me(g.id), 200, extra);
+      }
+
+      // gang actions, every rule is checked in the database object
+      if (pathname === "/api/gang") {
+        // only known actions
+        const action = data.action;
+        if (typeof action !== "string")
+          return reply({ error: "bad" }, 400, extra);
+        // a gang name follows the nickname rules
+        const name = action === "create" ? cleanNickname(data.name) : undefined;
+        if (action === "create" && !name)
+          return reply({ error: "bad name" }, 400, extra);
+        const result = await world.gangAct(g.id, {
+          action,
+          name: name ?? undefined,
+          open: typeof data.open === "boolean" ? data.open : undefined,
+          gang: Number.isInteger(data.gang) ? (data.gang as number) : undefined,
+          code:
+            typeof data.code === "string" && /^[A-Z0-9]{10}$/.test(data.code)
+              ? data.code
+              : undefined,
+          nickname:
+            typeof data.nickname === "string"
+              ? data.nickname.slice(0, 32)
+              : undefined,
+          rank: Number.isInteger(data.rank) ? (data.rank as number) : undefined,
+        });
+        if (result !== "ok") return reply({ error: result }, 409, extra);
+        return reply(await world.gangInfo(g.id), 200, extra);
+      }
+
+      // change the home area after a weekly reset
+      if (pathname === "/api/rehome") {
+        const home = AREA_LIST.find((area) => area.id === data.home)?.id;
+        if (!home) return reply({ error: "invalid area" }, 400, extra);
+        const result = await world.rehome(g.id, home);
+        if (result !== "ok") return reply({ error: result }, 409, extra);
         return reply(await world.me(g.id), 200, extra);
       }
 

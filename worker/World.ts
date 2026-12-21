@@ -22,11 +22,22 @@ import {
   LOCKOUT_MS,
   REDUCED,
   SHIELD_MS,
+  WEEK_MS,
   isWar,
   strength,
+  weekStart,
 } from "../shared/rules";
 // the challenge kinds and solo rewards
 import { SOLO_REWARD, type Kind } from "../shared/solo";
+// gangs and leaderboards
+import {
+  GANG_MAX,
+  LEADER,
+  type GangInfo,
+  type GangLine,
+  type GangView,
+  type Leaderboard,
+} from "../shared/gang";
 // the profile shape
 import type { AreaStat, Profile, Record3, SoloStat } from "../shared/profile";
 
@@ -95,6 +106,18 @@ export class World extends DurableObject<Env> {
       sql.exec(
         `CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, area TEXT, score INTEGER NOT NULL, points INTEGER NOT NULL, splash REAL NOT NULL, result TEXT NOT NULL, duel INTEGER, at INTEGER NOT NULL)`,
       );
+      // meta: small facts like the week the map belongs to
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+      );
+      // gangs: tied to a home area, the code is the invite
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS gangs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, area TEXT NOT NULL, open INTEGER NOT NULL, code TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)`,
+      );
+      // gang members: a player is in one gang at most
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS gang_members (player TEXT PRIMARY KEY, gang INTEGER NOT NULL, rank INTEGER NOT NULL, joined INTEGER NOT NULL)`,
+      );
       // events: the news feed
       sql.exec(
         `CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL)`,
@@ -106,6 +129,7 @@ export class World extends DurableObject<Env> {
         "challenges ADD COLUMN ref TEXT",
         "challenges ADD COLUMN duel INTEGER",
         "challenges ADD COLUMN mult REAL NOT NULL DEFAULT 1",
+        "players ADD COLUMN home_open INTEGER NOT NULL DEFAULT 0",
       ]) {
         try {
           sql.exec(`ALTER TABLE ${col}`);
@@ -162,6 +186,8 @@ export class World extends DurableObject<Env> {
   me(id: string): Me {
     // current time
     const now = Date.now();
+    // a new week wipes the map first
+    this.ensureWeek(now);
     // insert does nothing when the row already exists
     this.sql.exec(
       "INSERT OR IGNORE INTO players (id, created, bullet_clock) VALUES (?, ?, ?)",
@@ -177,7 +203,8 @@ export class World extends DurableObject<Env> {
         nickname: string | null;
         home: string | null;
         points: number;
-      }>("SELECT nickname, home, points FROM players WHERE id = ?", id)
+        home_open: number;
+      }>("SELECT nickname, home, points, home_open FROM players WHERE id = ?", id)
       .one();
     // when this player last hit each block
     const hits: Record<string, number> = {};
@@ -194,6 +221,7 @@ export class World extends DurableObject<Env> {
       team: row.home,
       bullets: stock.bullets,
       nextBullet: stock.next,
+      homeOpen: row.home_open === 1,
       hits,
     };
   }
@@ -321,11 +349,7 @@ export class World extends DurableObject<Env> {
         area: string;
         team: string;
         gain: number;
-      }>(
-        `SELECT id, area, team, gain FROM duels WHERE created < ? AND (state = 'pending' OR (state = 'defending' AND defend_at < ?))`,
-        now - DUEL_WINDOW_MS,
-        now - 180_000,
-      )
+      }>(`SELECT id, area, team, gain FROM duels WHERE created < ? AND (state = 'pending' OR (state = 'defending' AND defend_at < ?))`, now - DUEL_WINDOW_MS, now - 180_000)
       .toArray();
     // each one lands
     for (const d of rows) {
@@ -344,6 +368,8 @@ export class World extends DurableObject<Env> {
   map(): MapState {
     // current time
     const now = Date.now();
+    // a new week wipes the map first
+    this.ensureWeek(now);
     // land the unanswered duels first
     this.resolveExpired(now);
     // every shares row at once
@@ -416,11 +442,7 @@ export class World extends DurableObject<Env> {
       this.sql
         .exec<{
           n: number;
-        }>(
-          "SELECT COUNT(*) AS n FROM challenges WHERE player = ? AND issued > ?",
-          id,
-          now - 60_000,
-        )
+        }>("SELECT COUNT(*) AS n FROM challenges WHERE player = ? AND issued > ?", id, now - 60_000)
         .one().n >= 12
     )
       return "slow";
@@ -445,11 +467,7 @@ export class World extends DurableObject<Env> {
       const ban = this.sql
         .exec<{
           until: number;
-        }>(
-          "SELECT until FROM lockouts WHERE player = ? AND area = ?",
-          id,
-          block,
-        )
+        }>("SELECT until FROM lockouts WHERE player = ? AND area = ?", id, block)
         .toArray()[0];
       if (ban && ban.until > now) return "locked";
       // one waiting duel per block
@@ -494,10 +512,7 @@ export class World extends DurableObject<Env> {
           team: string;
           state: string;
           defend_at: number | null;
-        }>(
-          "SELECT area, team, state, defend_at FROM duels WHERE id = ?",
-          defend,
-        )
+        }>("SELECT area, team, state, defend_at FROM duels WHERE id = ?", defend)
         .toArray()[0];
       if (
         !d ||
@@ -669,15 +684,7 @@ export class World extends DurableObject<Env> {
     const duelId = this.sql
       .exec<{
         id: number;
-      }>(
-        `INSERT INTO duels (area, attacker, team, score, gain, created, state) VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id`,
-        area,
-        id,
-        team,
-        score,
-        gain,
-        Date.now(),
-      )
+      }>(`INSERT INTO duels (area, attacker, team, score, gain, created, state) VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id`, area, id, team, score, gain, Date.now())
       .one().id;
     // the attacker's log line waits for the result
     this.note(id, "attack", "duel", area, score, score, 0, "pending", duelId);
@@ -705,10 +712,7 @@ export class World extends DurableObject<Env> {
         gain: number;
         state: string;
         defender: string;
-      }>(
-        "SELECT area, attacker, team, score, gain, state, defender FROM duels WHERE id = ?",
-        duelId,
-      )
+      }>("SELECT area, attacker, team, score, gain, state, defender FROM duels WHERE id = ?", duelId)
       .toArray()[0];
     // too late or not yours
     if (!d || d.state !== "defending" || d.defender !== id) return null;
@@ -858,10 +862,7 @@ export class World extends DurableObject<Env> {
         attacks: number;
         splash: number;
         defends: number;
-      }>(
-        `SELECT area, SUM(role = 'attack') attacks, SUM(CASE WHEN role = 'attack' THEN splash ELSE 0 END) splash, SUM(role = 'defend') defends FROM log WHERE player = ? AND role IN ('attack', 'defend') AND area IS NOT NULL GROUP BY area ORDER BY splash DESC, attacks DESC`,
-        id,
-      )
+      }>(`SELECT area, SUM(role = 'attack') attacks, SUM(CASE WHEN role = 'attack' THEN splash ELSE 0 END) splash, SUM(role = 'defend') defends FROM log WHERE player = ? AND role IN ('attack', 'defend') AND area IS NOT NULL GROUP BY area ORDER BY splash DESC, attacks DESC`, id)
       .toArray();
     const all = rows.reduce((a, r) => a + r.splash, 0);
     const areas: AreaStat[] = rows.map((r) => ({
@@ -892,7 +893,13 @@ export class World extends DurableObject<Env> {
       home: p.home,
       joined: p.created,
       points: p.points,
-      gang: null,
+      gang:
+        this.sql
+          .exec<{
+            name: string;
+            rank: number;
+          }>("SELECT g.name, m.rank FROM gang_members m JOIN gangs g ON g.id = m.gang WHERE m.player = ?", id)
+          .toArray()[0] ?? null,
       attacks: { total, perDay: Math.round((total / days) * 10) / 10, today },
       solo: soloOf("attack"),
       duel: { attack: atk, defend: def, ...rest },
@@ -905,5 +912,376 @@ export class World extends DurableObject<Env> {
         solo: soloOf("practice"),
       },
     };
+  }
+
+  // starts a new week when the Friday night boundary has passed, the map is wiped, bullets refill and homes open for a change
+  private ensureWeek(now: number): void {
+    // the week this moment belongs to
+    const current = weekStart(now);
+    // the week the stored map belongs to
+    const row = this.sql
+      .exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'week'`)
+      .toArray()[0];
+    // same week, nothing to do
+    if (row && Number(row.value) === current) return;
+    // remember the new week
+    this.sql.exec(
+      `INSERT OR REPLACE INTO meta (key, value) VALUES ('week', ?)`,
+      String(current),
+    );
+    // the very first run only notes the week
+    if (!row) return;
+    // the map goes back to every block fully its own
+    for (const t of ["shares", "blocks", "duels", "lockouts", "hits"])
+      this.sql.exec(`DELETE FROM ${t}`);
+    // tickets from the old week are void
+    this.sql.exec("UPDATE challenges SET done = 1");
+    // full bullets and one free change of home area for everybody
+    this.sql.exec(
+      "UPDATE players SET bullets = ?, bullet_clock = ?, home_open = 1",
+      BULLET_MAX,
+      now,
+    );
+    // the news feed
+    this.sql.exec(
+      "INSERT INTO events (at, text) VALUES (?, ?)",
+      now,
+      "A new week begins. The map is wiped clean.",
+    );
+  }
+
+  // a player moves to a new home area, allowed once after a weekly reset
+  rehome(id: string, home: string): "ok" | "notopen" | "claim" | "same" {
+    // the player row
+    const p = this.me(id);
+    if (!p.nickname) return "claim";
+    // the change is only open after a reset
+    if (!p.homeOpen) return "notopen";
+    // the new home must differ, otherwise the chance is kept
+    if (p.home === home) return "same";
+    // switch and use up the chance
+    this.sql.exec(
+      "UPDATE players SET home = ?, home_open = 0 WHERE id = ?",
+      home,
+      id,
+    );
+    // a gang belongs to an area, so the old one is left behind
+    this.drop(id);
+    return "ok";
+  }
+
+  // makes a random invite code, ambiguous letters are left out
+  private newCode(): string {
+    const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(10));
+    return Array.from(bytes, (b) => letters[b % letters.length]).join("");
+  }
+
+  // the members of a gang, highest rank first and then the oldest
+  private membersOf(gang: number): GangView["members"] {
+    return this.sql
+      .exec<{
+        nickname: string;
+        rank: number;
+        joined: number;
+      }>("SELECT p.nickname, m.rank, m.joined FROM gang_members m JOIN players p ON p.id = m.player WHERE m.gang = ? ORDER BY m.rank DESC, m.joined ASC", gang)
+      .toArray();
+  }
+
+  // takes a player out of their gang, the leader's seat passes on and an empty gang disappears
+  private drop(id: string): void {
+    const m = this.sql
+      .exec<{
+        gang: number;
+        rank: number;
+      }>("SELECT gang, rank FROM gang_members WHERE player = ?", id)
+      .toArray()[0];
+    if (!m) return;
+    this.sql.exec("DELETE FROM gang_members WHERE player = ?", id);
+    const left = this.sql
+      .exec<{
+        player: string;
+      }>("SELECT player FROM gang_members WHERE gang = ? ORDER BY rank DESC, joined ASC", m.gang)
+      .toArray();
+    // nobody left, the gang is gone
+    if (!left.length)
+      return void this.sql.exec("DELETE FROM gangs WHERE id = ?", m.gang);
+    // the leader left, the best ranked and oldest member takes over
+    if (m.rank === LEADER)
+      this.sql.exec(
+        "UPDATE gang_members SET rank = ? WHERE player = ?",
+        LEADER,
+        left[0].player,
+      );
+  }
+
+  // the gang view of a player, or the open gangs of their area when they have none
+  gangInfo(id: string): GangInfo {
+    const p = this.me(id);
+    const m = this.sql
+      .exec<{
+        gang: number;
+        rank: number;
+      }>("SELECT gang, rank FROM gang_members WHERE player = ?", id)
+      .toArray()[0];
+    if (m) {
+      const g = this.sql
+        .exec<{
+          id: number;
+          name: string;
+          area: string;
+          open: number;
+          code: string;
+        }>("SELECT id, name, area, open, code FROM gangs WHERE id = ?", m.gang)
+        .one();
+      return {
+        gang: {
+          id: g.id,
+          name: g.name,
+          area: g.area,
+          open: g.open === 1,
+          code: m.rank === LEADER ? g.code : null,
+          members: this.membersOf(g.id),
+          rank: m.rank,
+        },
+        open: [],
+      };
+    }
+    // no gang, list the open ones of the home area that still have room
+    const open = p.home
+      ? this.sql
+          .exec<{ id: number; name: string; area: string; members: number }>(
+            `SELECT g.id, g.name, g.area, COUNT(m.player) AS members FROM gangs g LEFT JOIN gang_members m ON m.gang = g.id WHERE g.area = ? AND g.open = 1 GROUP BY g.id HAVING members < ? ORDER BY members DESC LIMIT 30`,
+            p.home,
+            GANG_MAX,
+          )
+          .toArray()
+          .map((r): GangLine => ({ ...r, open: true }))
+      : [];
+    return { gang: null, open };
+  }
+
+  // what an invite code leads to, nothing private
+  gangByCode(code: string): GangLine | null {
+    const r = this.sql
+      .exec<{
+        id: number;
+        name: string;
+        area: string;
+        open: number;
+        members: number;
+      }>("SELECT g.id, g.name, g.area, g.open, (SELECT COUNT(*) FROM gang_members WHERE gang = g.id) AS members FROM gangs g WHERE g.code = ?", code)
+      .toArray()[0];
+    return r ? { ...r, open: r.open === 1 } : null;
+  }
+
+  // one gang action, returns a short error code or ok
+  gangAct(
+    id: string,
+    a: {
+      action: string;
+      name?: string;
+      open?: boolean;
+      gang?: number;
+      code?: string;
+      nickname?: string;
+      rank?: number;
+    },
+  ): string {
+    const p = this.me(id);
+    if (!p.nickname || !p.home) return "claim";
+    const now = Date.now();
+    // the caller's seat
+    const mine = this.sql
+      .exec<{
+        gang: number;
+        rank: number;
+      }>("SELECT gang, rank FROM gang_members WHERE player = ?", id)
+      .toArray()[0];
+    // joining a gang by id or by invite code
+    const join = (gang: number): string => {
+      const g = this.sql
+        .exec<{ area: string }>("SELECT area FROM gangs WHERE id = ?", gang)
+        .toArray()[0];
+      if (!g) return "nogang";
+      if (g.area !== p.home) return "area";
+      if (
+        this.sql
+          .exec<{
+            n: number;
+          }>("SELECT COUNT(*) n FROM gang_members WHERE gang = ?", gang)
+          .one().n >= GANG_MAX
+      )
+        return "full";
+      this.sql.exec(
+        "INSERT INTO gang_members (player, gang, rank, joined) VALUES (?, ?, 0, ?)",
+        id,
+        gang,
+        now,
+      );
+      return "ok";
+    };
+    if (a.action === "create") {
+      if (mine) return "ingang";
+      if (typeof a.name !== "string" || typeof a.open !== "boolean")
+        return "bad";
+      if (
+        this.sql.exec("SELECT 1 FROM gangs WHERE name = ?", a.name).toArray()
+          .length
+      )
+        return "taken";
+      const gang = this.sql
+        .exec<{
+          id: number;
+        }>("INSERT INTO gangs (name, area, open, code, created) VALUES (?, ?, ?, ?, ?) RETURNING id", a.name, p.home, a.open ? 1 : 0, this.newCode(), now)
+        .one().id;
+      this.sql.exec(
+        "INSERT INTO gang_members (player, gang, rank, joined) VALUES (?, ?, ?, ?)",
+        id,
+        gang,
+        LEADER,
+        now,
+      );
+      return "ok";
+    }
+    if (a.action === "join") {
+      if (mine) return "ingang";
+      // an invite code opens any gang, an id only an open one
+      if (typeof a.code === "string") {
+        const g = this.sql
+          .exec<{ id: number }>("SELECT id FROM gangs WHERE code = ?", a.code)
+          .toArray()[0];
+        return g ? join(g.id) : "nogang";
+      }
+      if (!Number.isInteger(a.gang)) return "bad";
+      const g = this.sql
+        .exec<{ open: number }>("SELECT open FROM gangs WHERE id = ?", a.gang)
+        .toArray()[0];
+      if (!g) return "nogang";
+      if (g.open !== 1) return "closed";
+      return join(a.gang as number);
+    }
+    // everything below needs a gang
+    if (!mine) return "nogang";
+    if (a.action === "leave") {
+      this.drop(id);
+      return "ok";
+    }
+    // everything below is for the leader only
+    if (mine.rank !== LEADER) return "notleader";
+    if (a.action === "open") {
+      if (typeof a.open !== "boolean") return "bad";
+      this.sql.exec(
+        "UPDATE gangs SET open = ? WHERE id = ?",
+        a.open ? 1 : 0,
+        mine.gang,
+      );
+      return "ok";
+    }
+    if (a.action === "newcode") {
+      this.sql.exec(
+        "UPDATE gangs SET code = ? WHERE id = ?",
+        this.newCode(),
+        mine.gang,
+      );
+      return "ok";
+    }
+    if (a.action === "disband") {
+      this.sql.exec("DELETE FROM gang_members WHERE gang = ?", mine.gang);
+      this.sql.exec("DELETE FROM gangs WHERE id = ?", mine.gang);
+      return "ok";
+    }
+    // kick and rank point at another member of the same gang
+    if (typeof a.nickname !== "string") return "bad";
+    const target = this.sql
+      .exec<{
+        id: string;
+      }>("SELECT p.id FROM gang_members m JOIN players p ON p.id = m.player WHERE m.gang = ? AND p.nickname = ?", mine.gang, a.nickname)
+      .toArray()[0];
+    if (!target || target.id === id) return "nomember";
+    if (a.action === "kick") {
+      this.sql.exec("DELETE FROM gang_members WHERE player = ?", target.id);
+      return "ok";
+    }
+    if (a.action === "rank") {
+      if (
+        !Number.isInteger(a.rank) ||
+        (a.rank as number) < 0 ||
+        (a.rank as number) > LEADER
+      )
+        return "bad";
+      this.sql.exec(
+        "UPDATE gang_members SET rank = ? WHERE player = ?",
+        a.rank,
+        target.id,
+      );
+      // handing over the top rank makes the old leader a Lord General
+      if (a.rank === LEADER)
+        this.sql.exec(
+          "UPDATE gang_members SET rank = ? WHERE player = ?",
+          LEADER - 1,
+          id,
+        );
+      return "ok";
+    }
+    return "bad";
+  }
+
+  // the weekly boards
+  leaderboard(): Leaderboard {
+    const now = Date.now();
+    // a new week wipes the map first
+    this.ensureWeek(now);
+    const start = weekStart(now);
+    // players by battle points this week, practice never counts
+    const players = this.sql
+      .exec<{
+        nickname: string;
+        home: string;
+        gang: string | null;
+        total: number;
+      }>(
+        `SELECT p.nickname, p.home, g.name AS gang, SUM(l.points) AS total FROM log l JOIN players p ON p.id = l.player LEFT JOIN gang_members m ON m.player = p.id LEFT JOIN gangs g ON g.id = m.gang WHERE l.role != 'practice' AND l.at >= ? AND p.nickname IS NOT NULL GROUP BY p.id HAVING total > 0 ORDER BY total DESC LIMIT 20`,
+        start,
+      )
+      .toArray()
+      .map((r) => ({
+        nickname: r.nickname,
+        home: r.home,
+        gang: r.gang,
+        points: r.total,
+      }));
+    // paint pushed this week by each home area, the base of every gang's percentage
+    const areaPushed: Record<string, number> = {};
+    for (const r of this.sql.exec<{ home: string; pushed: number }>(
+      `SELECT p.home, SUM(l.splash) AS pushed FROM log l JOIN players p ON p.id = l.player WHERE l.role = 'attack' AND l.at >= ? AND p.home IS NOT NULL GROUP BY p.home`,
+      start,
+    ))
+      areaPushed[r.home] = r.pushed;
+    // gangs by the paint their members pushed this week
+    const gangs = this.sql
+      .exec<{ name: string; area: string; members: number; pushed: number }>(
+        `SELECT g.name, g.area, (SELECT COUNT(*) FROM gang_members WHERE gang = g.id) AS members, COALESCE(SUM(CASE WHEN l.role = 'attack' AND l.at >= ? THEN l.splash ELSE 0 END), 0) AS pushed FROM gangs g JOIN gang_members m ON m.gang = g.id LEFT JOIN log l ON l.player = m.player GROUP BY g.id ORDER BY pushed DESC, members DESC LIMIT 20`,
+        start,
+      )
+      .toArray()
+      .map((g) => ({
+        ...g,
+        pushed: Math.round(g.pushed * 10) / 10,
+        share:
+          areaPushed[g.area] > 0
+            ? Math.round((g.pushed / areaPushed[g.area]) * 1000) / 10
+            : 0,
+      }));
+    // how much of the map each colour covers
+    const held: Record<string, number> = {};
+    for (const a of AREA_LIST)
+      for (const [t, pct] of Object.entries(this.sharesOf(a.id)))
+        held[t] = (held[t] ?? 0) + pct;
+    const areas = AREA_LIST.map((a) => ({
+      area: a.id,
+      held: Math.round(((held[a.id] ?? 0) / AREA_LIST.length) * 10) / 10,
+    })).sort((x, y) => y.held - x.held);
+    return { start, end: start + WEEK_MS, players, gangs, areas };
   }
 }
