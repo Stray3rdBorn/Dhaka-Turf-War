@@ -23,8 +23,10 @@ type Props = {
   onDashboard: () => void;
   // opens practice
   onPractice: () => void;
-  // the season, weather and time line
-  conditions: string;
+  // opens the gang page
+  onGang: () => void;
+  // opens the leaderboard
+  onLeaderboard: () => void;
 };
 
 // one big menu button
@@ -62,8 +64,9 @@ export default function MainMenu({
   onMe,
   onPlay,
   onDashboard,
+  onGang,
+  onLeaderboard,
   onPractice,
-  conditions,
 }: Props) {
   // what is typed in the name box
   const [name, setName] = useState("");
@@ -95,12 +98,9 @@ export default function MainMenu({
     // centred column above the sky
     <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
       {/* title */}
-      <h1 className="font-title text-center text-4xl font-bold tracking-[0.12em] uppercase drop-shadow-[0_2px_0_#040200]">
+      <h1 className="font-title text-center text-6xl leading-tight font-black tracking-[0.1em] uppercase drop-shadow-[0_3px_0_#040200] sm:text-8xl">
         Dhaka Turf War
       </h1>
-      <p className="mt-1 text-center text-sm drop-shadow-[0_1px_0_#040200]">
-        {conditions}
-      </p>
       {/* the framed menu */}
       <div className="panel mt-6 w-full max-w-sm rounded-xl p-4">
         {/* the claim form, only for a player without a name */}
@@ -143,8 +143,8 @@ export default function MainMenu({
         <div className="flex flex-col gap-2">
           <Item label="Play" primary onClick={onPlay} />
           <Item label="Dashboard" onClick={onDashboard} />
-          <Item label="Gang" note="soon" />
-          <Item label="Leaderboard" note="soon" />
+          <Item label="Gang" onClick={onGang} />
+          <Item label="Leaderboard" onClick={onLeaderboard} />
           <Item label="Practice" onClick={onPractice} />
         </div>
       </div>
