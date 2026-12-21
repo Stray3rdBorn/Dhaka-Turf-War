@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 // shapes sent between browser and server
 import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
+// the share card button
+import ShareButton from "./ShareButton";
 // the shared rules and layouts
 import {
   NEEDLE_PAUSE,
@@ -174,6 +176,9 @@ export default function SoloGame({
               >
                 Done
               </button>
+              {outcome.flipped && outcome.area && (
+                <ShareButton kind="took" area={outcome.area} />
+              )}
             </div>
           )}
           {phase === "error" && (

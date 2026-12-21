@@ -14,6 +14,8 @@ import {
 } from "../shared/duel";
 // shapes sent between browser and server
 import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
+// the share card button
+import ShareButton from "./ShareButton";
 // area names
 import { AREA_LIST } from "../shared/mapGraph";
 // server helper and plain error words
@@ -309,6 +311,9 @@ export default function DuelGame({
             >
               Done
             </button>
+            {outcome.defended === true && outcome.area && (
+              <ShareButton kind="held" area={outcome.area} />
+            )}
           </div>
         )}
         {/* error card */}
