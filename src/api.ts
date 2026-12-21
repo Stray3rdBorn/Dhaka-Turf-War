@@ -34,6 +34,7 @@ export function errText(code: string): string {
     shielded: "This block just fell and is shielded.",
     cooldown: "You hit this block a moment ago. Try again later.",
     busy: "A duel is already waiting on this block.",
+    locked: "You lost a duel on this block. It is closed to you for now.",
     nodefend: "This duel cannot be defended any more.",
     "too late": "Too late, the duel was settled.",
     rejected: "That round could not be accepted.",

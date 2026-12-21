@@ -27,6 +27,8 @@ type Props = {
   state: MapState;
   // the player
   me: Me | null;
+  // true during the evening war hours
+  war: boolean;
   // closes the card
   onClose: () => void;
   // starts an attack of a kind
@@ -48,6 +50,7 @@ export default function BlockCard({
   id,
   state,
   me,
+  war,
   onClose,
   onAttack,
   onDefend,
@@ -88,8 +91,9 @@ export default function BlockCard({
   // the gain preview
   const gain = (base: number) =>
     team
-      ? Math.round(base * mult * strength(team, id, block.owner === id) * 10) /
-        10
+      ? Math.round(
+          base * mult * strength(team, id, block.owner === id, war) * 10,
+        ) / 10
       : base;
   // can this player defend the duel here
   const canDefend =
@@ -212,6 +216,7 @@ export default function BlockCard({
         <p className="mt-2 text-xs text-er-amber">
           Costs 1 bullet.
           {mult < 1 ? " Weaker hit, you hit this block recently." : ""}
+          {war ? " War hours, hits are 1.5x stronger." : ""}
         </p>
       )}
     </aside>
