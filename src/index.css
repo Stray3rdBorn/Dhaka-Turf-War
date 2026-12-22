@@ -4,9 +4,9 @@
 /* custom values, usable as class names */
 @theme {
   /* headline font, used with font-title */
-  --font-title: "Cinzel", serif;
+  --font-title: "Cinzel", "Noto Serif Bengali", serif;
   /* normal text font, used with font-body */
-  --font-body: "Inter", sans-serif;
+  --font-body: "Inter", "Noto Sans Bengali", sans-serif;
   /* the five interface colours, used as er-black, er-dark, er-brown, er-amber and er-gold */
   --color-er-black: #040200;
   --color-er-dark: #27170d;
@@ -344,4 +344,9 @@ body {
     scrollbar-width: thin;
     scrollbar-color: #bd6707 #040200;
   }
+}
+
+/* wide letter spacing breaks Bangla joined letters, so it is switched off in Bangla */
+html[lang="bn"] * {
+  letter-spacing: normal !important;
 }
