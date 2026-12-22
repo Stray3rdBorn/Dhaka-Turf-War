@@ -11,6 +11,11 @@ import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
 import Gang from "./Gang";
 import Leaderboard from "./Leaderboard";
+import Settings, { GearButton } from "./SettingsPanel";
+import HowToPlay from "./HowToPlay";
+import { useT } from "./i18n";
+import { getSettings, setSettings } from "./settings";
+import { setAmbience, setMusic } from "./audio";
 // menu and game screens
 import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
@@ -54,6 +59,11 @@ export default function App() {
     const code = new URLSearchParams(window.location.search).get("gang");
     return code && /^[A-Z0-9]{10}$/.test(code) ? code : null;
   });
+  // the settings window and the tutorial, the tutorial opens by itself for a new player
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [help, setHelp] = useState(() => !getSettings().seenHelp);
+  // texts in the saved language
+  const { t, feed, lang } = useT();
   // the running round, null when none
   const [game, setGame] = useState<ChallengeRequest | null>(null);
   // the current time, ticks every 30 seconds for the bullet timer
@@ -142,6 +152,33 @@ export default function App() {
     box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
   }, [state === null, screen]);
 
+  // the language sets the page language for fonts and spacing
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = t("title");
+  }, [lang]);
+  // the music follows the screen: menu, map, duel
+  useEffect(() => {
+    setMusic(
+      game?.kind === "duel" ? "duel" : screen === "menu" ? "menu" : "map",
+    );
+  }, [screen, game?.kind]);
+  // the weather sound follows the sky: rain, drizzle, wind or crickets at night
+  useEffect(() => {
+    const w = server.weather;
+    const night = hour >= 20 || hour < 5;
+    setAmbience(
+      w === "rain" || w === "storm" || w === "thunder"
+        ? "rain"
+        : w === "drizzle"
+          ? "drizzle"
+          : w === "fog" || w === "haze" || w === "clouds"
+            ? "wind"
+            : night
+              ? "crickets"
+              : null,
+    );
+  }, [server.weather, Math.floor(hour)]);
   // the first duel waiting on a block this player's team holds, only useful with a bullet in hand
   const raid =
     me?.team && (me.bullets ?? 0) > 0
@@ -160,6 +197,13 @@ export default function App() {
       <SkyBand sky={sky} />
       {/* weather effects sit on the sky, behind the map and the bars */}
       <WeatherLayer sky={sky} weather={server.weather} still={still} />
+      {/* the gear on the menu sits in the top corner */}
+      {screen === "menu" && (
+        <GearButton
+          className="absolute right-3 top-3 z-20"
+          onClick={() => setSettingsOpen(true)}
+        />
+      )}
       {screen === "menu" ? (
         // the menu holds every button of the game
         <MainMenu
@@ -177,20 +221,17 @@ export default function App() {
           <header className="relative z-10 border-b border-er-amber bg-er-black px-4 py-2 shadow-[0_2px_0_0_#653815]">
             <div className="flex items-center justify-between gap-3">
               <h1 className="font-title whitespace-nowrap text-xl font-bold tracking-[0.1em] uppercase">
-                Dhaka Turf War
+                {t("title")}
               </h1>
               {/* bullets and the way back to the menu */}
               <div className="flex items-center gap-2">
                 {/* shown only while the evening war hours run */}
                 {isWar(now) && (
                   <span className="rounded border border-er-gold px-2 py-0.5 font-title text-xs font-bold tracking-wider text-er-gold">
-                    WAR
+                    {t("war")}
                   </span>
                 )}
-                <p
-                  className="text-right text-xs"
-                  title="One bullet comes back every hour"
-                >
+                <p className="text-right text-xs" title={t("bulletTip")}>
                   <span className="text-lg leading-none tracking-wider">
                     {"●".repeat(me?.bullets ?? 0)}
                     <span className="text-er-brown">
@@ -199,7 +240,7 @@ export default function App() {
                   </span>
                   {nextIn > 0 && (
                     <span className="block text-[11px] text-er-amber">
-                      next in {nextIn}m
+                      {t("nextIn", { n: nextIn })}
                     </span>
                   )}
                 </p>
@@ -211,15 +252,16 @@ export default function App() {
                   }}
                   className="btn rounded-lg px-3 py-2 font-title text-sm font-bold tracking-wider"
                 >
-                  Menu
+                  {t("menu")}
                 </button>
+                <GearButton onClick={() => setSettingsOpen(true)} />
               </div>
             </div>
           </header>
           {/* the latest takeover */}
           {state?.feed[0] && (
             <p className="relative z-10 border-b border-er-brown bg-er-dark px-4 py-1 text-center text-xs">
-              {state.feed[0].text}
+              {feed(state.feed[0].text)}
             </p>
           )}
           {/* only the map viewport scrolls and zooms */}
@@ -230,11 +272,11 @@ export default function App() {
             >
               {failed && (
                 <p className="panel m-8 rounded-xl p-4 text-center">
-                  Map did not load. Refresh the page.
+                  {t("mapFail")}
                 </p>
               )}
               {!failed && !state && (
-                <p className="mt-8 text-center">Loading the streets...</p>
+                <p className="mt-8 text-center">{t("loadingStreets")}</p>
               )}
               {/* the larger minimum keeps area names readable at normal zoom */}
               {state && (
@@ -255,13 +297,13 @@ export default function App() {
             </div>
             <div
               role="group"
-              aria-label="Map zoom controls"
+              aria-label={t("zoomGroup")}
               className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
             >
               <button
                 type="button"
-                aria-label="Zoom out"
-                title="Zoom out"
+                aria-label={t("zoomOut")}
+                title={t("zoomOut")}
                 disabled={zoom <= MIN_ZOOM}
                 onClick={() => adjustZoom(-0.1)}
                 className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
@@ -273,8 +315,8 @@ export default function App() {
               </span>
               <button
                 type="button"
-                aria-label="Zoom in"
-                title="Zoom in"
+                aria-label={t("zoomIn")}
+                title={t("zoomIn")}
                 disabled={zoom >= MAX_ZOOM}
                 onClick={() => adjustZoom(0.1)}
                 className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
@@ -286,7 +328,7 @@ export default function App() {
                 onClick={() => setZoom(0.5)}
                 className="btn h-10 rounded-lg px-2 text-xs font-semibold"
               >
-                Reset
+                {t("zoomReset")}
               </button>
             </div>
           </div>
@@ -299,6 +341,23 @@ export default function App() {
         approximate.
       </footer>
       {/* the player dashboard */}
+      {settingsOpen && !game && (
+        <Settings
+          onClose={() => setSettingsOpen(false)}
+          onHelp={() => {
+            setSettingsOpen(false);
+            setHelp(true);
+          }}
+        />
+      )}
+      {help && !game && (
+        <HowToPlay
+          onClose={() => {
+            setHelp(false);
+            setSettings({ seenHelp: true });
+          }}
+        />
+      )}
       {dashboard && !game && (
         <Dashboard me={me} onMe={setMe} onClose={() => setDashboard(false)} />
       )}
