@@ -17,7 +17,9 @@
   },
   "dependencies": {
     "@fontsource/cinzel": "5.3.1",
-    "@fontsource/inter": "5.3.1",
+    "@fontsource/inter": "5.3.2",
+    "@fontsource/noto-sans-bengali": "5.3.1",
+    "@fontsource/noto-serif-bengali": "5.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
