@@ -1,7 +1,9 @@
 // the alert strip shown on any screen when an enemy duel is waiting on one of your team's blocks
 
-// area names
-import { AREA_LIST } from "../shared/mapGraph";
+// words, area names and sound
+import { useEffect } from "react";
+import { span, useT } from "./i18n";
+import { buzz, sfx } from "./audio";
 // the duel alert shape
 import type { DuelAlert } from "../shared/mapState";
 
@@ -15,12 +17,15 @@ type Props = {
   onDefend: () => void;
 };
 
-// finds the display name for an id
-const nameOf = (id: string) =>
-  AREA_LIST.find((area) => area.id === id)?.name ?? id;
-
 // the banner
 export default function RaidBanner({ duel, now, onDefend }: Props) {
+  // texts and names in the saved language
+  const { t, area: nameOf } = useT();
+  // the alert sounds and buzzes once when the banner appears for a new raid
+  useEffect(() => {
+    sfx("alert");
+    buzz([200, 100, 200]);
+  }, [duel.id]);
   // minutes left before the attack lands
   const left = Math.max(1, Math.ceil((duel.expires - now) / 60_000));
   return (
@@ -32,9 +37,13 @@ export default function RaidBanner({ duel, now, onDefend }: Props) {
       {/* what is happening */}
       <p className="text-sm">
         <span className="block font-title font-bold tracking-wider text-er-gold">
-          Raid on {nameOf(duel.area)}
+          {t("raidOn", { a: nameOf(duel.area) })}
         </span>
-        {nameOf(duel.team)} scored {duel.score}. Lands in {left}m.
+        {t("raidBody", {
+          a: nameOf(duel.team),
+          n: duel.score,
+          t: span(left * 60_000),
+        })}
       </p>
       {/* the way to answer */}
       <button
@@ -42,7 +51,7 @@ export default function RaidBanner({ duel, now, onDefend }: Props) {
         onClick={onDefend}
         className="btn shrink-0 rounded-lg px-3 py-2 font-title text-sm font-bold tracking-wider"
       >
-        Defend
+        {t("defend")}
       </button>
     </div>
   );

@@ -2,8 +2,8 @@
 
 // React tools
 import { useEffect, useState } from "react";
-// area names and colours
-import { AREA_LIST } from "../shared/mapGraph";
+// words and names
+import { useT } from "./i18n";
 import { SHAPES } from "../shared/mapGeometry";
 // the board shape
 import type { Leaderboard as Board } from "../shared/gang";
@@ -12,26 +12,21 @@ import { call } from "./api";
 // the shared wide window
 import Page from "./Page";
 
-// finds the display name for an id
-const nameOf = (id: string) =>
-  AREA_LIST.find((area) => area.id === id)?.name ?? id;
 // the map colour of an area
 const colourOf = (id: string) =>
   SHAPES.find((s) => s.id === id)?.colour ?? "#888";
 
 // the three boards
-const TABS = [
-  ["players", "Players"],
-  ["gangs", "Gangs"],
-  ["areas", "Areas"],
-] as const;
+const TABS = ["players", "gangs", "areas"] as const;
 
 // the page
 export default function Leaderboard({ onClose }: { onClose: () => void }) {
+  // texts and names in the saved language
+  const { t, area: nameOf, fmtDate } = useT();
   // the loaded boards
   const [board, setBoard] = useState<Board | null>(null);
   // the open tab
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("players");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("players");
   // load once when it opens
   useEffect(() => {
     call<Board>("/api/leaderboard")
@@ -40,32 +35,31 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
   }, []);
 
   return (
-    <Page title="Leaderboard" onClose={onClose}>
+    <Page title={t("leaderboard")} onClose={onClose}>
       {/* the tabs */}
       <div className="flex gap-2">
-        {TABS.map(([key, label]) => (
+        {TABS.map((key) => (
           <button
             key={key}
             type="button"
             onClick={() => setTab(key)}
             className={`btn rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider ${tab === key ? "ring-2 ring-er-gold" : "opacity-60"}`}
           >
-            {label}
+            {t(key)}
           </button>
         ))}
       </div>
-      {!board && <p className="mt-3 text-sm">Loading...</p>}
+      {!board && <p className="mt-3 text-sm">{t("loading")}</p>}
       {board && (
         <div className="mt-3 text-sm">
           {/* when the week ends */}
           <p className="text-xs text-er-amber">
-            Weekly phase ends: {new Date(board.end).toLocaleString()}. The map
-            resets each phase.
+            {t("weekEnds", { d: fmtDate(board.end, true) })}
           </p>
           {tab === "players" && (
             <div className="mt-2">
               {board.players.length === 0 && (
-                <p className="text-er-amber">No battle points yet this week.</p>
+                <p className="text-er-amber">{t("noPoints")}</p>
               )}
               {board.players.map((p, i) => (
                 <p
@@ -90,7 +84,7 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
           {tab === "gangs" && (
             <div className="mt-2">
               {board.gangs.length === 0 && (
-                <p className="text-er-amber">No gangs yet.</p>
+                <p className="text-er-amber">{t("noGangs")}</p>
               )}
               {board.gangs.map((g, i) => (
                 <p
@@ -103,10 +97,10 @@ export default function Leaderboard({ onClose }: { onClose: () => void }) {
                     </span>
                     {g.name}{" "}
                     <span className="text-er-amber">
-                      {nameOf(g.area)}, {g.members} members
+                      {t("gangRow", { a: nameOf(g.area), n: g.members })}
                     </span>
                   </span>
-                  <span>Contribution: {g.share}%</span>
+                  <span>{t("contribution", { s: g.share })}</span>
                 </p>
               ))}
             </div>

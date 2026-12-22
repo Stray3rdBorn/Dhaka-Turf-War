@@ -1,7 +1,7 @@
 // the card for a tapped block: who holds how much, and the ways to attack or defend
 
-// area names
-import { AREA_LIST } from "../shared/mapGraph";
+// words and area names
+import { span, useT } from "./i18n";
 // the box around each block, used to pick the top or bottom of the screen
 import { SHAPES, VIEW } from "../shared/mapGeometry";
 // player data
@@ -37,13 +37,8 @@ type Props = {
   onDefend: (duelId: number) => void;
 };
 
-// finds the display name for an id
-const nameOf = (id: string) => AREA_LIST.find((area) => area.id === id)!.name;
-// minutes to text
-const mins = (ms: number) =>
-  ms >= 3_600_000
-    ? `${Math.floor(ms / 3_600_000)}h ${Math.ceil((ms % 3_600_000) / 60_000)}m`
-    : `${Math.max(1, Math.ceil(ms / 60_000))}m`;
+// time spans in the saved language
+const mins = span;
 
 // the card
 export default function BlockCard({
@@ -55,6 +50,8 @@ export default function BlockCard({
   onAttack,
   onDefend,
 }: Props) {
+  // texts and names in the saved language
+  const { t, area: nameOf } = useT();
   // this block's data
   const block = state.blocks[id];
   // the shares from the biggest down
@@ -78,15 +75,15 @@ export default function BlockCard({
   const mult = last !== undefined && now - last < FULL_MS ? REDUCED : 1;
   // why attacking is not possible, null when it is
   const blocked = !team
-    ? "Claim a name and home area in the menu to attack."
+    ? t("blkClaim")
     : block.owner === team
-      ? "Your team holds this block."
+      ? t("blkYours")
       : block.lockedUntil > now
-        ? `Shielded for ${mins(block.lockedUntil - now)}.`
+        ? t("blkShield", { t: mins(block.lockedUntil - now) })
         : wait > 0
-          ? `You can hit this block again in ${mins(wait)}.`
+          ? t("blkAgain", { t: mins(wait) })
           : me!.bullets < 1
-            ? "No bullets left."
+            ? t("blkNoBullets")
             : null;
   // the gain preview
   const gain = (base: number) =>
@@ -114,12 +111,12 @@ export default function BlockCard({
           onClick={onClose}
           className="btn rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
         >
-          Close
+          {t("close")}
         </button>
       </div>
       {/* who holds it */}
       <p className="mt-1 text-sm text-er-amber">
-        Held by {nameOf(block.owner)}
+        {t("heldBy", { a: nameOf(block.owner) })}
       </p>
       {/* the stacked bar of shares */}
       <div className="mt-2 flex h-3 overflow-hidden rounded border border-er-amber">
@@ -146,8 +143,11 @@ export default function BlockCard({
       {duel && (
         <div className="mt-3 rounded-lg border border-er-brown p-2 text-sm">
           <p>
-            {nameOf(duel.team)} is attacking with {duel.score} points. It lands
-            in {mins(duel.expires - now)}.
+            {t("duelAttack", {
+              a: nameOf(duel.team),
+              n: duel.score,
+              t: mins(duel.expires - now),
+            })}
           </p>
           {canDefend && (
             <button
@@ -155,7 +155,7 @@ export default function BlockCard({
               onClick={() => onDefend(duel.id)}
               className="btn mt-2 rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
             >
-              Defend, beat {duel.score}
+              {t("defendBeat", { n: duel.score })}
             </button>
           )}
         </div>
@@ -164,9 +164,7 @@ export default function BlockCard({
       {blocked ? (
         <p className="mt-3 text-sm text-er-amber">{blocked}</p>
       ) : duel ? (
-        <p className="mt-3 text-sm text-er-amber">
-          A duel is already waiting here.
-        </p>
+        <p className="mt-3 text-sm text-er-amber">{t("duelWaiting")}</p>
       ) : (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
@@ -175,7 +173,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              Easy
+              {t("easy")}
             </span>
             +{gain(SOLO_REWARD.easy.splash)}%
           </button>
@@ -185,7 +183,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              Moderate
+              {t("moderate")}
             </span>
             +{gain(SOLO_REWARD.moderate.splash)}%
           </button>
@@ -195,7 +193,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              Difficult
+              {t("hard")}
             </span>
             +{gain(SOLO_REWARD.hard.splash)}%
           </button>
@@ -205,18 +203,18 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              Duel
+              {t("duel")}
             </span>
-            +{gain(DUEL_GAIN)}% if undefended
+            {t("ifUndefended", { n: gain(DUEL_GAIN) })}
           </button>
         </div>
       )}
       {/* one bullet is spent on every attack */}
       {team && !blocked && (
         <p className="mt-2 text-xs text-er-amber">
-          Costs 1 bullet.
-          {mult < 1 ? " Weaker hit, you hit this block recently." : ""}
-          {war ? " War hours, hits are 1.5x stronger." : ""}
+          {t("costs")}
+          {mult < 1 ? t("weaker") : ""}
+          {war ? t("warNote") : ""}
         </p>
       )}
     </aside>
