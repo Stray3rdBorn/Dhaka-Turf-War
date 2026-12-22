@@ -263,7 +263,7 @@ export default function Gang({ onClose, invite }: Props) {
                     setCopiedCode(inviteCode);
                   } catch {
                     setCopiedCode(null);
-                    setNote(t("e_other"));
+                    setNote(t("copyCodeFail"));
                   }
                 }}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded transition-colors hover:text-er-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-er-gold"
