@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 // all the generated drawing data
 import { LAND, SHAPES, VIEW, type AreaShape } from "../shared/mapGeometry";
 // area names for screen readers
-import { AREA_LIST } from "../shared/mapGraph";
+import { areaLines, areaName, tr } from "./i18n";
 // the live map data shape
 import type { MapState } from "../shared/mapState";
 // seeded random numbers for the splatter drops
@@ -103,7 +103,7 @@ export default function TurfMap({ state, selected, onSelect }: Props) {
       viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
       className="block h-auto w-full"
       role="group"
-      aria-label="Dhaka turf map"
+      aria-label={tr("mapAria")}
     >
       {/* shapes that get reused many times are defined once here */}
       <defs>
@@ -201,6 +201,8 @@ export default function TurfMap({ state, selected, onSelect }: Props) {
         const alert = state.duels.some((d) => d.area === shape.id);
         // did this block just fall
         const sealed = seals[shape.id];
+        // the label lines in the saved language
+        const lines = shape.label ? areaLines(shape.id, shape.label.lines) : [];
         return (
           <g
             key={shape.id}
@@ -212,7 +214,7 @@ export default function TurfMap({ state, selected, onSelect }: Props) {
             // keyboard users can tab to it
             tabIndex={0}
             role="button"
-            aria-label={AREA_LIST.find((area) => area.id === shape.id)!.name}
+            aria-label={areaName(shape.id)}
             // Enter or space also selects
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ")
@@ -347,13 +349,13 @@ export default function TurfMap({ state, selected, onSelect }: Props) {
                 textAnchor="middle"
                 fontSize={shape.label.size}
               >
-                {shape.label.lines.map((line, index) => (
+                {lines.map((line, index) => (
                   <tspan
                     key={index}
                     x={shape.label!.x}
                     y={
                       shape.label!.y +
-                      (index - (shape.label!.lines.length - 1) / 2) *
+                      (index - (lines.length - 1) / 2) *
                         shape.label!.size *
                         1.15
                     }
@@ -400,7 +402,7 @@ export default function TurfMap({ state, selected, onSelect }: Props) {
                     className="fill-er-gold font-title"
                     fontWeight="700"
                   >
-                    {AREA_LIST.find((a) => a.id === block.owner)!.name[0]}
+                    {Array.from(areaName(block.owner))[0]}
                   </text>
                 </g>
               </g>

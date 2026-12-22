@@ -8,8 +8,9 @@ import { SOLO_REWARD } from "../shared/solo";
 import type { Profile } from "../shared/profile";
 // server helper
 import { call } from "./api";
-// the shared wide window
+// the shared wide window and words
 import Page from "./Page";
+import { useT } from "./i18n";
 
 // what the list needs
 type Props = {
@@ -45,6 +46,8 @@ function Choice({
 
 // the list
 export default function PlayMenu({ onPlay, onClose }: Props) {
+  // texts in the saved language
+  const { t } = useT();
   // the practice bests, stay empty for a player without a name
   const [best, setBest] = useState<Profile["practice"] | null>(null);
   // load once when the list opens
@@ -57,44 +60,41 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
   const soloBest = (k: "easy" | "moderate" | "hard") =>
     best && best.solo[k].won > 0 ? SOLO_REWARD[k].points : 0;
   return (
-    <Page title="Practice" onClose={onClose}>
+    <Page title={t("practice")} onClose={onClose}>
       {/* the rounds */}
       <div className="flex flex-col gap-2">
         <Choice
-          title="Duel"
-          note="5 moving targets, 30 seconds"
+          title={t("duel")}
+          note={t("noteDuel")}
           onClick={() => onPlay("duel")}
         />
         <Choice
-          title="Rhythm Tap"
-          note={`Easy, +${SOLO_REWARD.easy.splash}%`}
+          title={t("rhythm")}
+          note={t("noteEasy", { n: SOLO_REWARD.easy.splash })}
           onClick={() => onPlay("easy")}
         />
         <Choice
-          title="Needle Stop"
-          note={`Moderate, +${SOLO_REWARD.moderate.splash}%`}
+          title={t("needle")}
+          note={t("noteModerate", { n: SOLO_REWARD.moderate.splash })}
           onClick={() => onPlay("moderate")}
         />
         <Choice
-          title="Stencil Trace"
-          note={`Difficult, +${SOLO_REWARD.hard.splash}%`}
+          title={t("stencil")}
+          note={t("noteHard", { n: SOLO_REWARD.hard.splash })}
           onClick={() => onPlay("hard")}
         />
       </div>
       {/* personal bests from practice */}
       {best && (
         <div className="mt-3 border-t border-er-brown pt-2 text-sm">
-          <p>Personal Best (Duel): {best.duelBest}</p>
-          <p>Personal Best (Rhythm Tap): {soloBest("easy")}</p>
-          <p>Personal Best (Needle Stop): {soloBest("moderate")}</p>
-          <p>Personal Best (Stencil Trace): {soloBest("hard")}</p>
+          <p>{t("pbLine", { k: t("pbDuel"), n: best.duelBest })}</p>
+          <p>{t("pbLine", { k: t("rhythm"), n: soloBest("easy") })}</p>
+          <p>{t("pbLine", { k: t("needle"), n: soloBest("moderate") })}</p>
+          <p>{t("pbLine", { k: t("stencil"), n: soloBest("hard") })}</p>
         </div>
       )}
       {/* honest note */}
-      <p className="mt-3 text-xs text-er-amber">
-        Practice is free. It does not count as battle points and the map does
-        not change.
-      </p>
+      <p className="mt-3 text-xs text-er-amber">{t("practiceNote")}</p>
     </Page>
   );
 }

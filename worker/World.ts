@@ -54,9 +54,6 @@ export type StoredChallenge = {
 // what an attack did to the map
 export type Push = { gain: number; flipped: boolean };
 
-// the name of an area for the feed
-const nameOf = (id: string) => AREA_LIST.find((a) => a.id === id)?.name ?? id;
-
 // rounds to two decimals so shares never drift
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -330,9 +327,7 @@ export class World extends DurableObject<Env> {
       this.sql.exec(
         "INSERT INTO events (at, text) VALUES (?, ?)",
         now,
-        top[0] === area
-          ? `${nameOf(area)} rose and took itself back`
-          : `${nameOf(top[0])} took ${nameOf(area)}`,
+        top[0] === area ? `rose:${area}` : `took:${top[0]}:${area}`,
       );
       return { gain: r2(take), flipped: true };
     }
@@ -943,11 +938,7 @@ export class World extends DurableObject<Env> {
       now,
     );
     // the news feed
-    this.sql.exec(
-      "INSERT INTO events (at, text) VALUES (?, ?)",
-      now,
-      "A new week begins. The map is wiped clean.",
-    );
+    this.sql.exec("INSERT INTO events (at, text) VALUES (?, ?)", now, "week");
   }
 
   // a player moves to a new home area, allowed once after a weekly reset

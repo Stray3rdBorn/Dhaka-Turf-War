@@ -2,8 +2,9 @@
 
 // React tools
 import { useState } from "react";
-// area names for the home area list
+// area list and words
 import { AREA_LIST } from "../shared/mapGraph";
+import { useT } from "./i18n";
 // player data shape
 import type { Me } from "../shared/api";
 // name rules for quick feedback
@@ -68,6 +69,8 @@ export default function MainMenu({
   onLeaderboard,
   onPractice,
 }: Props) {
+  // texts and names in the saved language
+  const { t, area } = useT();
   // what is typed in the name box
   const [name, setName] = useState("");
   // the chosen home area
@@ -78,18 +81,17 @@ export default function MainMenu({
   // sends the claim
   const claim = () => {
     // quick local check, the server checks again
-    if (!cleanNickname(name))
-      return setProblem("Use 3 to 16 letters, numbers, spaces or underscores.");
-    if (!home) return setProblem("Pick your home area.");
+    if (!cleanNickname(name)) return setProblem(t("nameRule"));
+    if (!home) return setProblem(t("pickHome"));
     call<Me>("/api/claim", { nickname: name, home })
       .then(onMe)
       .catch((e: Error) =>
         setProblem(
           e.message === "taken"
-            ? "That name is taken."
+            ? t("e_taken")
             : e.message === "already"
-              ? "You already have a name."
-              : "Could not save. Try again.",
+              ? t("already")
+              : t("saveFail"),
         ),
       );
   };
@@ -99,22 +101,19 @@ export default function MainMenu({
     <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
       {/* title */}
       <h1 className="font-title text-center text-6xl leading-tight font-black tracking-[0.1em] uppercase drop-shadow-[0_3px_0_#040200] sm:text-8xl">
-        Dhaka Turf War
+        {t("title")}
       </h1>
       {/* the framed menu */}
       <div className="panel mt-6 w-full max-w-sm rounded-xl p-4">
         {/* the claim form, only for a player without a name */}
         {me && !me.nickname && (
           <div className="mb-3 rounded-lg border border-er-brown p-3">
-            <p className="text-sm">
-              Pick a name and your home area. The home area stays until the
-              weekly reset.
-            </p>
+            <p className="text-sm">{t("claimIntro")}</p>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={16}
-              placeholder="Nickname"
+              placeholder={t("nickname")}
               className="mt-2 w-full rounded-md border border-er-amber bg-er-black px-2 py-1 text-ink placeholder:text-er-amber"
             />
             <select
@@ -122,10 +121,10 @@ export default function MainMenu({
               onChange={(e) => setHome(e.target.value)}
               className="mt-2 w-full rounded-md border border-er-amber bg-er-black px-2 py-1 text-ink"
             >
-              <option value="">Home area</option>
+              <option value="">{t("homeArea")}</option>
               {AREA_LIST.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}
+                  {area(a.id)}
                 </option>
               ))}
             </select>
@@ -134,18 +133,18 @@ export default function MainMenu({
               onClick={claim}
               className="btn mt-2 rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
             >
-              Claim
+              {t("claim")}
             </button>
             {problem && <p className="mt-1 text-xs text-er-amber">{problem}</p>}
           </div>
         )}
         {/* the buttons */}
         <div className="flex flex-col gap-2">
-          <Item label="Play" primary onClick={onPlay} />
-          <Item label="Dashboard" onClick={onDashboard} />
-          <Item label="Gang" onClick={onGang} />
-          <Item label="Leaderboard" onClick={onLeaderboard} />
-          <Item label="Practice" onClick={onPractice} />
+          <Item label={t("play")} primary onClick={onPlay} />
+          <Item label={t("dashboard")} onClick={onDashboard} />
+          <Item label={t("gang")} onClick={onGang} />
+          <Item label={t("leaderboard")} onClick={onLeaderboard} />
+          <Item label={t("practice")} onClick={onPractice} />
         </div>
       </div>
     </div>

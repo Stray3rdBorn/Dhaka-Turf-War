@@ -2,8 +2,8 @@
 
 // React tools
 import { useEffect, useState } from "react";
-// area names
-import { AREA_LIST } from "../shared/mapGraph";
+// words and names
+import { useT } from "./i18n";
 // ranks, member limit and shapes
 import {
   GANG_MAX,
@@ -25,12 +25,10 @@ type Props = {
   invite: string | null;
 };
 
-// finds the display name for an id
-const nameOf = (id: string) =>
-  AREA_LIST.find((area) => area.id === id)?.name ?? id;
-
 // the page
 export default function Gang({ onClose, invite }: Props) {
+  // texts and names in the saved language
+  const { t, area: nameOf, rank } = useT();
   // what the server says about the player's gang
   const [info, setInfo] = useState<GangInfo | null>(null);
   // what the invite link leads to
@@ -49,11 +47,7 @@ export default function Gang({ onClose, invite }: Props) {
   useEffect(() => {
     call<GangInfo>("/api/gang")
       .then(setInfo)
-      .catch(() =>
-        setNote(
-          "Claim a name and a home area first. The claim form is on the main menu.",
-        ),
-      );
+      .catch(() => setNote(t("claimFirst")));
     if (invite)
       call<GangLine>(`/api/gang?code=${invite}`)
         .then(setTarget)
@@ -77,9 +71,9 @@ export default function Gang({ onClose, invite }: Props) {
   const gang = info?.gang;
 
   return (
-    <Page title="Gang" onClose={onClose}>
+    <Page title={t("gang")} onClose={onClose}>
       {note && <p className="mb-2 text-sm text-er-amber">{note}</p>}
-      {!info && !note && <p className="text-sm">Loading...</p>}
+      {!info && !note && <p className="text-sm">{t("loading")}</p>}
       {/* no gang yet */}
       {info && !gang && (
         <div className="flex flex-col gap-4 text-sm">
@@ -87,26 +81,30 @@ export default function Gang({ onClose, invite }: Props) {
           {target && (
             <div className="rounded-lg border border-er-gold p-3">
               <p>
-                You were invited to <b>{target.name}</b> of{" "}
-                {nameOf(target.area)}, {target.members} of {GANG_MAX} members.
+                {t("invited", {
+                  g: target.name,
+                  a: nameOf(target.area),
+                  n: target.members,
+                  max: GANG_MAX,
+                })}
               </p>
               <button
                 type="button"
                 onClick={() => act({ action: "join", code: invite })}
                 className="btn mt-2 rounded-lg px-4 py-1 font-title font-semibold tracking-wider"
               >
-                Join {target.name}
+                {t("joinNamed", { g: target.name })}
               </button>
             </div>
           )}
           {/* open gangs of the home area */}
           <section>
             <h3 className="font-title text-sm font-bold tracking-[0.15em] text-er-gold uppercase">
-              Open gangs in your area
+              {t("openGangs")}
             </h3>
             <div className="mt-1 border-t border-er-brown pt-2">
               {info.open.length === 0 && (
-                <p className="text-er-amber">None yet. Create the first one.</p>
+                <p className="text-er-amber">{t("noneYet")}</p>
               )}
               {info.open.map((g) => (
                 <p
@@ -124,7 +122,7 @@ export default function Gang({ onClose, invite }: Props) {
                     onClick={() => act({ action: "join", gang: g.id })}
                     className="btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider"
                   >
-                    Join
+                    {t("join")}
                   </button>
                 </p>
               ))}
@@ -133,14 +131,14 @@ export default function Gang({ onClose, invite }: Props) {
           {/* an invite code typed by hand */}
           <section>
             <h3 className="font-title text-sm font-bold tracking-[0.15em] text-er-gold uppercase">
-              Invite code
+              {t("inviteCode")}
             </h3>
             <div className="mt-1 flex gap-2 border-t border-er-brown pt-2">
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 maxLength={10}
-                placeholder="10 letters and digits"
+                placeholder={t("codePh")}
                 className="w-full rounded-md border border-er-amber bg-er-black px-2 py-1 text-ink placeholder:text-er-amber"
               />
               <button
@@ -148,21 +146,21 @@ export default function Gang({ onClose, invite }: Props) {
                 onClick={() => act({ action: "join", code })}
                 className="btn rounded-lg px-4 py-1 font-title font-semibold tracking-wider"
               >
-                Join
+                {t("join")}
               </button>
             </div>
           </section>
           {/* a new gang */}
           <section>
             <h3 className="font-title text-sm font-bold tracking-[0.15em] text-er-gold uppercase">
-              Create a gang
+              {t("createGang")}
             </h3>
             <div className="mt-1 border-t border-er-brown pt-2">
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={16}
-                placeholder="Gang name"
+                placeholder={t("gangName")}
                 className="w-full rounded-md border border-er-amber bg-er-black px-2 py-1 text-ink placeholder:text-er-amber"
               />
               <div className="mt-2 flex items-center gap-2">
@@ -171,24 +169,24 @@ export default function Gang({ onClose, invite }: Props) {
                   onClick={() => setOpen(true)}
                   className={`btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider ${open ? "ring-2 ring-er-gold" : "opacity-60"}`}
                 >
-                  Open
+                  {t("open")}
                 </button>
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
                   className={`btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider ${!open ? "ring-2 ring-er-gold" : "opacity-60"}`}
                 >
-                  Closed
+                  {t("closed")}
                 </button>
                 <span className="text-xs text-er-amber">
-                  {open ? "Anyone from your area can join." : "Invite only."}
+                  {open ? t("openHint") : t("closedHint")}
                 </span>
                 <button
                   type="button"
                   onClick={() => act({ action: "create", name, open })}
                   className="btn ml-auto rounded-lg px-4 py-1 font-title font-semibold tracking-wider"
                 >
-                  Create
+                  {t("create")}
                 </button>
               </div>
             </div>
@@ -202,9 +200,13 @@ export default function Gang({ onClose, invite }: Props) {
             {gang.name}
           </p>
           <p className="text-er-amber">
-            {nameOf(gang.area)} · {gang.open ? "Open" : "Closed"} ·{" "}
-            {gang.members.length}/{GANG_MAX} members · You are{" "}
-            {RANKS[gang.rank]}
+            {t("gangMeta", {
+              a: nameOf(gang.area),
+              o: t(gang.open ? "open" : "closed"),
+              n: gang.members.length,
+              max: GANG_MAX,
+              r: rank(gang.rank),
+            })}
           </p>
           {/* the leader's tools */}
           {gang.rank === LEADER && (
@@ -214,7 +216,7 @@ export default function Gang({ onClose, invite }: Props) {
                 onClick={() => act({ action: "open", open: !gang.open })}
                 className="btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider"
               >
-                Make {gang.open ? "closed" : "open"}
+                {t(gang.open ? "makeClosed" : "makeOpen")}
               </button>
               <button
                 type="button"
@@ -222,34 +224,34 @@ export default function Gang({ onClose, invite }: Props) {
                   navigator.clipboard?.writeText(
                     `${window.location.origin}/?gang=${gang.code}`,
                   );
-                  setNote("Invite link copied.");
+                  setNote(t("linkCopied"));
                 }}
                 className="btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider"
               >
-                Copy invite link
+                {t("copyLink")}
               </button>
               <button
                 type="button"
                 onClick={() => act({ action: "newcode" })}
                 className="btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider"
               >
-                New invite code
+                {t("newCode")}
               </button>
               <button
                 type="button"
                 onClick={() =>
-                  window.confirm("Disband the gang?") &&
+                  window.confirm(t("confirmDisband")) &&
                   act({ action: "disband" })
                 }
                 className="btn rounded-lg px-3 py-1 font-title text-xs font-semibold tracking-wider"
               >
-                Disband
+                {t("disband")}
               </button>
             </div>
           )}
           {gang.rank === LEADER && gang.code && (
             <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-er-amber">
-              <span>Invite code:</span>
+              <span>{t("inviteCode")}:</span>
               <button
                 type="button"
                 onClick={async () => {
@@ -261,15 +263,11 @@ export default function Gang({ onClose, invite }: Props) {
                     setCopiedCode(inviteCode);
                   } catch {
                     setCopiedCode(null);
-                    setNote("Could not copy invite code.");
+                    setNote(t("copyCodeFail"));
                   }
                 }}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded transition-colors hover:text-er-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-er-gold"
-                aria-label={
-                  copiedCode === gang.code
-                    ? `Invite code ${gang.code} copied`
-                    : `Copy invite code ${gang.code}`
-                }
+                aria-label={t("codeIs", { c: gang.code })}
               >
                 {gang.code}
                 <svg
@@ -303,7 +301,7 @@ export default function Gang({ onClose, invite }: Props) {
               >
                 <span>
                   {m.nickname}{" "}
-                  <span className="text-er-amber">{RANKS[m.rank]}</span>
+                  <span className="text-er-amber">{rank(m.rank)}</span>
                 </span>
                 {/* the leader can change ranks and kick everyone else, the leader's own line has no controls */}
                 {gang.rank === LEADER && m.rank !== LEADER && (
@@ -321,7 +319,7 @@ export default function Gang({ onClose, invite }: Props) {
                     >
                       {RANKS.map((r, i) => (
                         <option key={r} value={i}>
-                          {r}
+                          {rank(i)}
                         </option>
                       ))}
                     </select>
@@ -332,7 +330,7 @@ export default function Gang({ onClose, invite }: Props) {
                       }
                       className="btn rounded-lg px-3 py-0.5 font-title text-xs font-semibold tracking-wider"
                     >
-                      Kick
+                      {t("kick")}
                     </button>
                   </span>
                 )}
@@ -342,11 +340,11 @@ export default function Gang({ onClose, invite }: Props) {
           <button
             type="button"
             onClick={() =>
-              window.confirm("Leave the gang?") && act({ action: "leave" })
+              window.confirm(t("confirmLeave")) && act({ action: "leave" })
             }
             className="btn mt-4 rounded-lg px-4 py-1 font-title font-semibold tracking-wider"
           >
-            Leave gang
+            {t("leave")}
           </button>
         </div>
       )}

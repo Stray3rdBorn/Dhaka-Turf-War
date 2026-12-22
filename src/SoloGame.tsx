@@ -21,25 +21,25 @@ import {
   tapTargets,
   traceNodes,
 } from "../shared/solo";
-// area names
-import { AREA_LIST } from "../shared/mapGraph";
+// words, area names and sound
+import { tr, useT, type Key } from "./i18n";
+import { buzz, sfx } from "./audio";
 // server helper and plain error words
 import { call, errText } from "./api";
 
 // the solo kinds
 type Solo = "easy" | "moderate" | "hard";
 
-// names shown on screen
-const TITLE: Record<Solo, string> = {
-  easy: "Rhythm Tap",
-  moderate: "Needle Stop",
-  hard: "Stencil Trace",
+// text keys for the names and the instruction lines
+const TITLE: Record<Solo, Key> = {
+  easy: "rhythm",
+  moderate: "needle",
+  hard: "stencil",
 };
-// one line of instructions each
-const HELP: Record<Solo, string> = {
-  easy: "Tap each spray target as it lights up. Four in a row.",
-  moderate: "Stop the needle inside the gold zone. Do it twice.",
-  hard: "Swipe through the nodes in order without lifting your finger.",
+const HELP: Record<Solo, Key> = {
+  easy: "helpEasy",
+  moderate: "helpModerate",
+  hard: "helpHard",
 };
 
 // the screen
@@ -52,6 +52,8 @@ export default function SoloGame({
   onClose: () => void;
   onDone: (outcome: Outcome) => void;
 }) {
+  // texts in the saved language
+  const { t, area } = useT();
   // the kind of round
   const kind = req.kind;
   // waiting for the start button, playing, sending, or showing the result
@@ -89,6 +91,12 @@ export default function SoloGame({
         setOutcome(o);
         onDone(o);
         setPhase("result");
+        // the sound and the buzz of the result
+        sfx(o.won ? "win" : "lose");
+        if (o.flipped) {
+          setTimeout(() => sfx("seal"), 500);
+          buzz([60, 40, 120]);
+        }
       })
       .catch((e: Error) => {
         setError(e.message);
@@ -109,12 +117,14 @@ export default function SoloGame({
           onClick={onClose}
           className="btn rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
         >
-          Back
+          {t("back")}
         </button>
         <h2 className="font-title text-lg font-bold tracking-wider">
-          {TITLE[kind]}
+          {t(TITLE[kind])}
         </h2>
-        <p className="text-sm">+{SOLO_REWARD[kind].splash}% splash</p>
+        <p className="text-sm">
+          {t("splashPlus", { n: SOLO_REWARD[kind].splash })}
+        </p>
       </div>
       {/* the play square */}
       <div
@@ -137,44 +147,47 @@ export default function SoloGame({
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
           {phase === "ready" && (
             <div className="panel pointer-events-auto rounded-xl p-4">
-              <p>{HELP[kind]}</p>
+              <p>{t(HELP[kind])}</p>
               <button
                 type="button"
                 onClick={start}
                 className="btn mt-3 rounded-lg px-5 py-2 font-title text-base font-bold tracking-wider"
               >
-                Start
+                {t("start")}
               </button>
             </div>
           )}
-          {phase === "sending" && <p>Checking...</p>}
+          {phase === "sending" && <p>{t("checking")}</p>}
           {phase === "result" && outcome && (
             <div className="panel pointer-events-auto rounded-xl p-4">
               <h3 className="font-title text-2xl font-bold tracking-wider">
-                {outcome.won ? "Splash landed" : "Missed"}
+                {outcome.won ? t("landed") : t("missed")}
               </h3>
               {outcome.won && (
                 <p className="mt-1">
                   {outcome.area
-                    ? `+${outcome.splash}% on ${AREA_LIST.find((a) => a.id === outcome.area)?.name}`
-                    : `+${outcome.splash}% splash`}
-                  , +{outcome.points} pts
+                    ? t("gainOn", {
+                        n: outcome.splash,
+                        a: area(outcome.area),
+                        p: outcome.points,
+                      })
+                    : t("gainPlain", { n: outcome.splash, p: outcome.points })}
                 </p>
               )}
               {outcome.flipped && (
                 <p className="mt-1 font-title font-bold tracking-wider">
-                  The block fell.
+                  {t("fell")}
                 </p>
               )}
               <p className="mt-1 text-xs text-er-amber">
-                Total points {outcome.total}
+                {t("totalPts", { n: outcome.total })}
               </p>
               <button
                 type="button"
                 onClick={onClose}
                 className="btn mt-3 rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
               >
-                Done
+                {t("done")}
               </button>
               {outcome.flipped && outcome.area && (
                 <ShareButton kind="took" area={outcome.area} />
@@ -189,7 +202,7 @@ export default function SoloGame({
                 onClick={onClose}
                 className="btn mt-3 rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
               >
-                Back
+                {t("back")}
               </button>
             </div>
           )}
@@ -354,7 +367,9 @@ function Needle({ seed, now, onEnd }: PartProps) {
       className="panel flex aspect-square w-full touch-none select-none flex-col items-center justify-center gap-4 rounded-lg"
     >
       {/* round marker */}
-      <p className="font-title text-sm tracking-wider">Stop {round + 1} of 2</p>
+      <p className="font-title text-sm tracking-wider">
+        {tr("stopOf", { n: round + 1 })}
+      </p>
       {/* the bar */}
       <div className="relative h-10 w-5/6 rounded-md border border-er-amber bg-er-dark">
         {/* the gold zone */}
@@ -371,7 +386,7 @@ function Needle({ seed, now, onEnd }: PartProps) {
           style={{ left: `${pos}%` }}
         />
       </div>
-      <p className="text-xs text-er-amber">Tap anywhere to stop</p>
+      <p className="text-xs text-er-amber">{tr("tapStop")}</p>
     </div>
   );
 }

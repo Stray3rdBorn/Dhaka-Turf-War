@@ -16,8 +16,9 @@ import {
 import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
 // the share card button
 import ShareButton from "./ShareButton";
-// area names
-import { AREA_LIST } from "../shared/mapGraph";
+// words, area names and sound
+import { useT } from "./i18n";
+import { buzz, sfx } from "./audio";
 // server helper and plain error words
 import { call, errText } from "./api";
 
@@ -34,6 +35,8 @@ export default function DuelGame({
   onClose: () => void;
   onDone: (outcome: Outcome) => void;
 }) {
+  // texts in the saved language
+  const { t, area } = useT();
   // which step the screen is in
   const [phase, setPhase] = useState<Phase>("loading");
   // the countdown number
@@ -173,6 +176,10 @@ export default function DuelGame({
     // move the world to this moment and fire
     sim.current.advanceTo(t);
     const p = sim.current.shoot(x, y);
+    // the shot, then the ring that was hit or the miss
+    sfx("shot");
+    sfx(p >= 100 ? "hitHigh" : p >= 50 ? "hitMid" : p > 0 ? "hitLow" : "miss");
+    if (p) buzz(12);
     // record it
     shots.current.push([t, x, y]);
     lastShot.current = t;
@@ -198,18 +205,21 @@ export default function DuelGame({
           onClick={onClose}
           className="btn rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
         >
-          Back
+          {t("back")}
         </button>
         <p className="font-title text-lg font-bold tracking-wider">
           {Math.max(0, Math.ceil((DUEL_MS - view.time) / 1000))}s
         </p>
         <p className="font-title text-lg font-bold tracking-wider">
-          {view.score} pts
+          {t("pts", { n: view.score })}
         </p>
       </div>
       <p className="mt-1 text-xs text-er-amber">
-        {view.hits} hits, {view.shots} shots, {accuracy(view.hits, view.shots)}%
-        accuracy
+        {t("hitsLine", {
+          h: view.hits,
+          s: view.shots,
+          a: accuracy(view.hits, view.shots),
+        })}
       </p>
       {/* the arena, the size follows the smaller of the width and the height */}
       <div
@@ -264,52 +274,56 @@ export default function DuelGame({
         </svg>
         {/* messages over the arena */}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center">
-          {phase === "loading" && <p>Getting your round...</p>}
+          {phase === "loading" && <p>{t("gettingRound")}</p>}
           {phase === "count" && (
             <p className="font-title text-7xl font-bold">{count}</p>
           )}
-          {phase === "sending" && <p>Checking your shots...</p>}
+          {phase === "sending" && <p>{t("checkingShots")}</p>}
         </div>
         {/* result card */}
         {phase === "result" && outcome && (
           <div className="panel absolute inset-x-6 top-1/2 -translate-y-1/2 rounded-xl p-4 text-center">
             <h2 className="font-title text-2xl font-bold tracking-wider">
-              Round over
+              {t("roundOver")}
             </h2>
-            <p className="mt-2 text-3xl font-bold">{outcome.points} pts</p>
+            <p className="mt-2 text-3xl font-bold">
+              {t("pts", { n: outcome.points })}
+            </p>
             <p className="text-sm">
-              {outcome.detail?.hits} hits from {outcome.detail?.shots} shots,{" "}
-              {accuracy(outcome.detail?.hits ?? 0, outcome.detail?.shots ?? 0)}%
-              accuracy
+              {t("hitsFrom", {
+                h: outcome.detail?.hits ?? 0,
+                s: outcome.detail?.shots ?? 0,
+                a: accuracy(
+                  outcome.detail?.hits ?? 0,
+                  outcome.detail?.shots ?? 0,
+                ),
+              })}
             </p>
             {outcome.pending && (
               <p className="mt-2 text-sm">
-                Duel posted on{" "}
-                {AREA_LIST.find((a) => a.id === outcome.area)?.name}. Defenders
-                have one hour. If nobody beats {outcome.points} it lands.
+                {t("posted", {
+                  a: area(outcome.area ?? ""),
+                  n: outcome.points,
+                })}
               </p>
             )}
             {outcome.defended === true && (
-              <p className="mt-2 text-sm">
-                Defended. The attacker lost ground.
-              </p>
+              <p className="mt-2 text-sm">{t("defended")}</p>
             )}
             {outcome.defended === false && (
               <p className="mt-2 text-sm">
-                {outcome.flipped
-                  ? "Beaten. The block fell."
-                  : "Beaten. The attack landed."}
+                {outcome.flipped ? t("beatenFell") : t("beaten")}
               </p>
             )}
             <p className="mt-1 text-xs text-er-amber">
-              Total points {outcome.total}
+              {t("totalPts", { n: outcome.total })}
             </p>
             <button
               type="button"
               onClick={onClose}
               className="btn mt-3 rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
             >
-              Done
+              {t("done")}
             </button>
             {outcome.defended === true && outcome.area && (
               <ShareButton kind="held" area={outcome.area} />
@@ -325,7 +339,7 @@ export default function DuelGame({
               onClick={onClose}
               className="btn mt-3 rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
             >
-              Back
+              {t("back")}
             </button>
           </div>
         )}

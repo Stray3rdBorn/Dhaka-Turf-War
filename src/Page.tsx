@@ -1,5 +1,8 @@
 // the shared wide window for practice, dashboard, gang and leaderboard
 
+// words
+import { useT } from "./i18n";
+
 // what the window needs
 type Props = {
   // the title in the top bar
@@ -12,6 +15,8 @@ type Props = {
 
 // the window
 export default function Page({ title, onClose, children }: Props) {
+  // texts in the saved language
+  const { t } = useT();
   return (
     // dark cover, a tap outside closes it
     <div
@@ -33,7 +38,7 @@ export default function Page({ title, onClose, children }: Props) {
             onClick={onClose}
             className="btn rounded-lg px-4 py-1 font-title text-sm font-semibold tracking-wider"
           >
-            Close
+            {t("close")}
           </button>
         </div>
         {/* the scrolling part */}
