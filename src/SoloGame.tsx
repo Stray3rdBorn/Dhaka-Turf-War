@@ -264,6 +264,7 @@ function LaneView({
   seedKey,
   chosen,
   shown,
+  sharp,
 }: {
   x: number;
   cars: number;
@@ -272,6 +273,7 @@ function LaneView({
   seedKey: number;
   chosen: boolean;
   shown: string | null;
+  sharp: number;
 }) {
   // cars sit at fixed slots down the lane, which slots are used depends on the junction and lane so they do not jump around
   const slots = [18, 52, 86, 120, 154];
@@ -304,21 +306,27 @@ function LaneView({
         strokeWidth="1"
         strokeDasharray="6 8"
       />
-      {/* the cars */}
-      {used.map((s) => (
-        <rect
-          key={s}
-          x={x + 24 + ((s * 13 + seedKey) % 3) * 6}
-          y={slots[s]}
-          width="26"
-          height="22"
-          rx="4"
-          className="fill-er-amber"
-        />
-      ))}
-      {/* a red traffic light on a pole */}
-      {light && (
-        <g>
+      {/* the blur is strong when the junction is far and fades out as the car gets close */}
+      <filter id={`blur${x}`}>
+        <feGaussianBlur stdDeviation={(1 - sharp) * 7} />
+      </filter>
+      {/* the cars, blurred so the count is only a guess from far away */}
+      <g filter={`url(#blur${x})`} opacity={0.45 + sharp * 0.55}>
+        {used.map((s) => (
+          <rect
+            key={s}
+            x={x + 24 + ((s * 13 + seedKey) % 3) * 6}
+            y={slots[s]}
+            width="26"
+            height="22"
+            rx="4"
+            className="fill-er-amber"
+          />
+        ))}
+      </g>
+      {/* a red traffic light on a pole, too small to spot until the car is about halfway there */}
+      {light && sharp > 0.5 && (
+        <g opacity={(sharp - 0.5) * 2}>
           <rect
             x={x + 38}
             y="12"
@@ -475,6 +483,8 @@ function Traffic({
     return () => clearInterval(id);
   }, [over]);
 
+  // how sharp the lanes look, zero right after a junction and full seven seconds into the stretch
+  const sharp = Math.max(0, Math.min(1, (elapsed - j * TRAFFIC.drive) / 7000));
   // the car's place on the road, 0 to 1
   const progress = Math.min(1, elapsed / (TRAFFIC.junctions * TRAFFIC.drive));
   // the signed seconds of the latest reveal
@@ -511,6 +521,7 @@ function Traffic({
               fog={c.cars < 0}
               seedKey={j * 3 + lane + 1}
               chosen={picks[j] === lane}
+              sharp={sharp}
               shown={
                 picks[j] === lane && whats[j]
                   ? t(("w_" + whats[j]) as Key)

@@ -109,7 +109,7 @@ const EN = {
   watchman: "Watchman Run",
   getaway: "Getaway Run",
   helpEasy:
-    "Cross the city in 50 seconds. At each of 5 junctions tap one of 3 lanes before the car arrives. Busy lanes may be a lie, a red light costs time.",
+    "Cross the city in 50 seconds. At each of 5 junctions tap one of 3 lanes before the car arrives. Busy lanes may be a lie, a red light costs time. Lanes look blurry from far and sharpen as the car gets closer.",
   helpModerate:
     "Drag to move. Stand still on 3 spots to paint them, then reach the exit. The red dot hunts you, the amber watchman sees you in his light. Both mean game over.",
   helpHard:
@@ -344,7 +344,7 @@ const BN: Record<Key, string> = {
   watchman: "ওয়াচম্যান রান",
   getaway: "গেটঅ্যাওয়ে রান",
   helpEasy:
-    "৫০ সেকেন্ডে শহর পার হোন। ৫টি মোড়ের প্রতিটিতে গাড়ি পৌঁছানোর আগে ৩টি লেনের একটিতে ট্যাপ করুন। ব্যস্ত লেন মিথ্যা হতে পারে, লাল বাতিতে সময় যায়।",
+    "৫০ সেকেন্ডে শহর পার হোন। ৫টি মোড়ের প্রতিটিতে গাড়ি পৌঁছানোর আগে ৩টি লেনের একটিতে ট্যাপ করুন। ব্যস্ত লেন মিথ্যা হতে পারে, লাল বাতিতে সময় যায়। দূর থেকে লেন ঝাপসা দেখায়, গাড়ি কাছে এলে স্পষ্ট হয়।",
   helpModerate:
     "টেনে সরান। ৩টি জায়গায় স্থির দাঁড়িয়ে রং করুন, তারপর বের হওয়ার পথে যান। লাল বিন্দু আপনাকে তাড়া করে, অ্যাম্বার প্রহরী তার আলোয় দেখে ফেললে খেলা শেষ।",
   helpHard:
