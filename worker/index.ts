@@ -15,7 +15,14 @@ const db = (env: Env) =>
 import type { Outcome } from "../shared/api";
 import { cleanNickname } from "../shared/nickname";
 import { DUEL_MS, replayDuel } from "../shared/duel";
-import { SOLO_REWARD, checkSolo, type Kind } from "../shared/solo";
+import {
+  SOLO_REWARD,
+  bonusFor,
+  chaseRun,
+  trafficRun,
+  type Kind,
+} from "../shared/solo";
+import { TICK_MS } from "../shared/chase";
 
 // milliseconds in one day
 const DAY = 86_400_000;
@@ -178,11 +185,15 @@ async function body(request: Request): Promise<Record<string, unknown> | null> {
 function endOf(kind: Kind, data: unknown): number {
   // a list of moves, each a list starting with a time
   if (!Array.isArray(data)) return 0;
-  // the needle record is just two times
-  if (kind === "moderate") return Number(data[1]) || 0;
-  // the others end with a move that starts with its time
+  // the last move starts with its time
   const last = data[data.length - 1];
-  return Array.isArray(last) ? Number(last[0]) || 0 : 0;
+  const at = Array.isArray(last) ? Number(last[0]) || 0 : 0;
+  // chase records count in ticks, Traffic Run keeps its picks on the server
+  return kind === "moderate" || kind === "hard"
+    ? at * TICK_MS
+    : kind === "easy"
+      ? 0
+      : at;
 }
 
 // Cloudflare calls this for every /api request
@@ -262,6 +273,7 @@ export default {
       pathname === "/api/claim" ||
       pathname === "/api/challenge" ||
       pathname === "/api/submit" ||
+      pathname === "/api/pick" ||
       pathname === "/api/gang" ||
       pathname === "/api/rehome"
     ) {
@@ -354,6 +366,24 @@ export default {
         return reply(ticket, 200, extra);
       }
 
+      // a lane pick in Traffic Run
+      if (pathname === "/api/pick") {
+        if (
+          typeof data.nonce !== "string" ||
+          !Number.isInteger(data.junction) ||
+          !Number.isInteger(data.lane)
+        )
+          return reply({ error: "bad request" }, 400, extra);
+        const junction = data.junction as number;
+        const lane = data.lane as number;
+        if (junction < 0 || junction > 4 || lane < 0 || lane > 2)
+          return reply({ error: "bad request" }, 400, extra);
+        const result = await world.pick(g.id, data.nonce, junction, lane);
+        if (typeof result === "string")
+          return reply({ error: result }, 409, extra);
+        return reply(result, 200, extra);
+      }
+
       // hand in a finished challenge
       if (typeof data.nonce !== "string")
         return reply({ error: "bad request" }, 400, extra);
@@ -420,10 +450,46 @@ export default {
         return reply(out, 200, extra);
       }
 
-      // a solo challenge is checked by its rules
-      const won = checkSolo(ticket.kind, ticket.seed, data.data);
-      // rewards only on a win
-      const reward = won ? SOLO_REWARD[ticket.kind] : { points: 0, splash: 0 };
+      // a solo challenge is checked by its rules, Traffic Run from the picks kept on the server, the chases by replaying the record
+      let won = false;
+      let left = 0;
+      if (ticket.kind === "easy") {
+        // the picks as stored, a dash is a junction without a pick
+        const picks = (ticket.picks ?? "-----")
+          .split("")
+          .map((c) => (c === "-" ? null : Number(c)));
+        const run = trafficRun(ticket.seed, picks, elapsed);
+        // the road is not finished and the clock is not out yet
+        if (!run.done) return reply({ error: "bad timing" }, 400, extra);
+        won = run.won;
+        left = run.left;
+      } else {
+        // play the record
+        const run = chaseRun(
+          ticket.kind as "moderate" | "hard",
+          ticket.seed,
+          data.data,
+        );
+        if (!run) return reply({ error: "rejected" }, 400, extra);
+        // nobody can play faster than the clock
+        if (run.tick * TICK_MS > elapsed + 2500)
+          return reply({ error: "bad timing" }, 400, extra);
+        won = run.won;
+        left = run.left;
+      }
+      // rewards only on a win, the base points plus a point for each second left
+      const bonus = won
+        ? bonusFor(ticket.kind as "easy" | "moderate" | "hard", left)
+        : 0;
+      const reward = won
+        ? {
+            points:
+              SOLO_REWARD[ticket.kind as "easy" | "moderate" | "hard"].points +
+              bonus,
+            splash:
+              SOLO_REWARD[ticket.kind as "easy" | "moderate" | "hard"].splash,
+          }
+        : { points: 0, splash: 0 };
       // no block behind it means practice, it never counts as battle points
       const practice = !ticket.ref;
       const total = await world.award(
@@ -437,6 +503,8 @@ export default {
         points: reward.points,
         splash: reward.splash,
         total,
+        left,
+        bonus,
       };
       // an attack lands on the block
       if (ticket.ref) {

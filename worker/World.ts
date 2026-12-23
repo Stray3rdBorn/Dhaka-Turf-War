@@ -28,7 +28,14 @@ import {
   weekStart,
 } from "../shared/rules";
 // the challenge kinds and solo rewards
-import { SOLO_REWARD, type Kind } from "../shared/solo";
+import {
+  SOLO_REWARD,
+  TRAFFIC,
+  cuesOf,
+  trafficGen,
+  type Kind,
+  type What,
+} from "../shared/solo";
 // gangs and leaderboards
 import {
   GANG_MAX,
@@ -49,6 +56,7 @@ export type StoredChallenge = {
   ref: string | null;
   duel: number | null;
   mult: number;
+  picks: string | null;
 };
 
 // what an attack did to the map
@@ -103,6 +111,10 @@ export class World extends DurableObject<Env> {
       sql.exec(
         `CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, area TEXT, score INTEGER NOT NULL, points INTEGER NOT NULL, splash REAL NOT NULL, result TEXT NOT NULL, duel INTEGER, at INTEGER NOT NULL)`,
       );
+      // seen: the layouts a player got lately, so the same maze or city never comes twice within a hundred rounds
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS seen (id INTEGER PRIMARY KEY AUTOINCREMENT, player TEXT NOT NULL, kind TEXT NOT NULL, seed INTEGER NOT NULL)`,
+      );
       // meta: small facts like the week the map belongs to
       sql.exec(
         `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -127,12 +139,22 @@ export class World extends DurableObject<Env> {
         "challenges ADD COLUMN duel INTEGER",
         "challenges ADD COLUMN mult REAL NOT NULL DEFAULT 1",
         "players ADD COLUMN home_open INTEGER NOT NULL DEFAULT 0",
+        "challenges ADD COLUMN picks TEXT",
       ]) {
         try {
           sql.exec(`ALTER TABLE ${col}`);
         } catch {
           // the column is already there
         }
+      }
+      // the old solo games are gone, their practice bests are wiped once
+      if (
+        !sql.exec(`SELECT 1 FROM meta WHERE key = 'solo7'`).toArray().length
+      ) {
+        sql.exec(
+          `DELETE FROM log WHERE role = 'practice' AND kind IN ('easy', 'moderate', 'hard')`,
+        );
+        sql.exec(`INSERT INTO meta (key, value) VALUES ('solo7', '1')`);
       }
     });
   }
@@ -532,9 +554,12 @@ export class World extends DurableObject<Env> {
       );
       kind = "duel";
     }
-    // random ticket number and random seed
+    // random ticket number and random seed, the chase games never repeat a layout for the same player within a hundred rounds
     const nonce = crypto.randomUUID();
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const seed =
+      kind === "moderate" || kind === "hard"
+        ? this.freshSeed(id, kind)
+        : crypto.getRandomValues(new Uint32Array(1))[0];
     // store it
     this.sql.exec(
       "INSERT INTO challenges (nonce, player, kind, seed, issued, ref, duel, mult) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -547,8 +572,86 @@ export class World extends DurableObject<Env> {
       defend,
       mult,
     );
+    // Traffic Run keeps its seed secret, the player only gets what the lanes look like from afar
+    if (kind === "easy")
+      return { nonce, seed: 0, kind, cues: cuesOf(trafficGen(seed)) };
     // send it to the player
     return { nonce, seed, kind };
+  }
+
+  // a new seed for a chase game that this player has not had in the last hundred rounds
+  private freshSeed(id: string, kind: string): number {
+    // a few tries, a clash is nearly impossible anyway
+    let seed = 0;
+    for (let i = 0; i < 20; i++) {
+      seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      if (
+        !this.sql
+          .exec(
+            "SELECT 1 FROM seen WHERE player = ? AND kind = ? AND seed = ?",
+            id,
+            kind,
+            seed,
+          )
+          .toArray().length
+      )
+        break;
+    }
+    // remember it
+    this.sql.exec(
+      "INSERT INTO seen (player, kind, seed) VALUES (?, ?, ?)",
+      id,
+      kind,
+      seed,
+    );
+    // forget everything older than the newest hundred
+    this.sql.exec(
+      "DELETE FROM seen WHERE player = ? AND kind = ? AND id <= COALESCE((SELECT id FROM seen WHERE player = ? AND kind = ? ORDER BY id DESC LIMIT 1 OFFSET 100), 0)",
+      id,
+      kind,
+      id,
+      kind,
+    );
+    return seed;
+  }
+
+  // a lane pick in Traffic Run, the answer is only told once the pick is made
+  pick(
+    id: string,
+    nonce: string,
+    junction: number,
+    lane: number,
+  ): { delta: number; what: What } | string {
+    // the open ticket of this player
+    const row = this.sql
+      .exec<{
+        kind: string;
+        seed: number;
+        issued: number;
+        picks: string | null;
+      }>("SELECT kind, seed, issued, picks FROM challenges WHERE nonce = ? AND player = ? AND done = 0", nonce, id)
+      .toArray()[0];
+    if (!row || row.kind !== "easy") return "bad ticket";
+    // real time since the run began
+    const elapsed = Date.now() - row.issued;
+    // a pick belongs to the stretch of road in front of that junction
+    if (
+      elapsed < junction * TRAFFIC.drive - 300 ||
+      elapsed > (junction + 1) * TRAFFIC.drive + 2000
+    )
+      return "bad timing";
+    // one pick per junction
+    const picks = (row.picks ?? "-----").split("");
+    if (picks[junction] !== "-") return "picked";
+    picks[junction] = String(lane);
+    this.sql.exec(
+      "UPDATE challenges SET picks = ? WHERE nonce = ?",
+      picks.join(""),
+      nonce,
+    );
+    // the hidden answer of that lane
+    const l = trafficGen(row.seed)[junction][lane];
+    return { delta: l.delta, what: l.what };
   }
 
   // uses up a ticket, returns it once and only once and only to the player it was issued to
@@ -556,7 +659,7 @@ export class World extends DurableObject<Env> {
     // find an unused ticket of this player
     const rows = this.sql
       .exec<StoredChallenge>(
-        "SELECT kind, seed, issued, ref, duel, mult FROM challenges WHERE nonce = ? AND player = ? AND done = 0",
+        "SELECT kind, seed, issued, ref, duel, mult, picks FROM challenges WHERE nonce = ? AND player = ? AND done = 0",
         nonce,
         id,
       )
