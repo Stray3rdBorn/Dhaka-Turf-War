@@ -31,6 +31,8 @@ export type Challenge = {
   seed: number;
   // which kind it is
   kind: Kind;
+  // Traffic Run only, what each lane looks like at each junction
+  cues?: { cars: number; light: boolean }[][];
 };
 
 // what the browser asks for when starting a challenge
@@ -63,4 +65,7 @@ export type Outcome = {
   pending?: boolean;
   // true when a defender beat the attacker
   defended?: boolean;
+  // solo wins, seconds left on the clock and the points that came from it
+  left?: number;
+  bonus?: number;
 };
