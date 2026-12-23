@@ -11,7 +11,7 @@ import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
 import Gang from "./Gang";
 import Leaderboard from "./Leaderboard";
-import Settings, { GearButton } from "./SettingsPanel";
+import SettingsPanel, { GearButton } from "./SettingsPanel";
 import HowToPlay from "./HowToPlay";
 import { useT } from "./i18n";
 import { getSettings, setSettings } from "./settings";
@@ -342,7 +342,7 @@ export default function App() {
       </footer>
       {/* the player dashboard */}
       {settingsOpen && !game && (
-        <Settings
+        <SettingsPanel
           onClose={() => setSettingsOpen(false)}
           onHelp={() => {
             setSettingsOpen(false);
@@ -411,6 +411,7 @@ export default function App() {
           }
           onClose={closeGame}
           onDone={() => {}}
+          home={me?.home ?? null}
         />
       )}
     </main>
