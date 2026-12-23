@@ -69,17 +69,17 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
           onClick={() => onPlay("duel")}
         />
         <Choice
-          title={t("rhythm")}
+          title={t("traffic")}
           note={t("noteEasy", { n: SOLO_REWARD.easy.splash })}
           onClick={() => onPlay("easy")}
         />
         <Choice
-          title={t("needle")}
+          title={t("watchman")}
           note={t("noteModerate", { n: SOLO_REWARD.moderate.splash })}
           onClick={() => onPlay("moderate")}
         />
         <Choice
-          title={t("stencil")}
+          title={t("getaway")}
           note={t("noteHard", { n: SOLO_REWARD.hard.splash })}
           onClick={() => onPlay("hard")}
         />
@@ -88,9 +88,9 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
       {best && (
         <div className="mt-3 border-t border-er-brown pt-2 text-sm">
           <p>{t("pbLine", { k: t("pbDuel"), n: best.duelBest })}</p>
-          <p>{t("pbLine", { k: t("rhythm"), n: soloBest("easy") })}</p>
-          <p>{t("pbLine", { k: t("needle"), n: soloBest("moderate") })}</p>
-          <p>{t("pbLine", { k: t("stencil"), n: soloBest("hard") })}</p>
+          <p>{t("pbLine", { k: t("traffic"), n: soloBest("easy") })}</p>
+          <p>{t("pbLine", { k: t("watchman"), n: soloBest("moderate") })}</p>
+          <p>{t("pbLine", { k: t("getaway"), n: soloBest("hard") })}</p>
         </div>
       )}
       {/* honest note */}
