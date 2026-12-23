@@ -1,203 +1,214 @@
-// the three solo challenges, each one is built from a seed and checked by the server from the player's own record
+// the three solo challenges, Traffic Run (easy), Watchman Run (moderate) and Getaway Run (hard)
 
 // seeded random numbers
 import { makeRng } from "./rng";
+// the two live chase games live in their own file
+import { TICK_MS, replay } from "./chase";
 
 // the four kinds of challenge a player can ask for
 export type Kind = "duel" | "easy" | "moderate" | "hard";
 
-// splash percent and score points for a win in each solo tier
+// splash percent and base points for a win in each solo tier, the time left adds a bonus on top of the points
 export const SOLO_REWARD = {
   easy: { splash: 3, points: 30 },
   moderate: { splash: 5, points: 50 },
   hard: { splash: 10, points: 100 },
 } as const;
 
-// a spot in the 100 by 100 play square
-export type Spot = { x: number; y: number };
+// the bonus for a win is one point per second left, never more than the base points
+export const bonusFor = (
+  kind: "easy" | "moderate" | "hard",
+  secondsLeft: number,
+): number =>
+  Math.max(0, Math.min(SOLO_REWARD[kind].points, Math.floor(secondsLeft)));
 
-// picks n spots that are at least minGap apart, tries a limited number of times so it can never hang
-function spots(rng: () => number, n: number, minGap: number): Spot[] {
-  // spots chosen so far
-  const out: Spot[] = [];
-  // safety counter
-  let tries = 0;
-  // keep going until there are enough, or the tries run out
-  while (out.length < n && tries++ < 500) {
-    // random candidate away from the edges
-    const p = { x: 12 + rng() * 76, y: 12 + rng() * 76 };
-    // accept it only if far enough from every earlier spot
-    if (
-      out.every((q) => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 >= minGap * minGap)
-    )
-      out.push(p);
+// ---------- easy: Traffic Run ----------
+
+// the clock, the driving time of one junction and the number of junctions and lanes
+export const TRAFFIC = { clock: 60000, drive: 10000, junctions: 5, lanes: 3 };
+
+// what a lane looks like from far away, cars is how many cars are in it (minus one means fog, too far to see) and light is true when a traffic light stands there
+export type Cue = { cars: number; light: boolean };
+
+// what a lane turned out to be, shown to the player after the pick
+export type What =
+  | "clear"
+  | "jam"
+  | "open"
+  | "part"
+  | "red"
+  | "fogGood"
+  | "fogBad"
+  | "fogWorse";
+
+// a lane with its hidden answer, only the server ever holds this
+export type Lane = { cue: Cue; delta: number; what: What };
+
+// picks one of the values by weights that add up to one
+function weighted<T>(rng: () => number, items: [T, number][]): T {
+  // a roll between zero and one
+  let r = rng();
+  // walk down the list until the roll runs out
+  for (const [v, w] of items) {
+    if (r < w) return v;
+    r -= w;
   }
-  // return what was found
-  return out;
+  // rounding left over, the last one
+  return items[items.length - 1][0];
 }
 
-// true when two points are within a distance of each other
-const near = (a: Spot, x: number, y: number, r: number) =>
-  (a.x - x) ** 2 + (a.y - y) ** 2 <= r * r;
-
-// checks that a value is a finite number
-const num = (v: unknown): v is number =>
-  typeof v === "number" && Number.isFinite(v);
-
-// ---------- easy: Rhythm Tap ----------
-
-// tap radius allowed around each spray target
-export const TAP_R = 9;
-// how long each target waits for a tap
-export const TAP_WINDOW = 1500;
-// pause before the first target shows
-export const TAP_FIRST = 600;
-
-// the four targets of a Rhythm Tap round
-export const tapTargets = (seed: number): Spot[] => spots(makeRng(seed), 4, 28);
-
-// taps are [time, x, y], time counted from the go signal
-export function checkTap(seed: number, data: unknown): boolean {
-  // the layout for this seed
-  const targets = tapTargets(seed);
-  // exactly four taps
-  if (!Array.isArray(data) || data.length !== 4 || targets.length !== 4)
-    return false;
-  // the moment the current target appeared
-  let shownAt = TAP_FIRST;
-  // check each tap in order
-  for (let i = 0; i < 4; i++) {
-    // pull out the tap
-    const tap = data[i];
-    if (!Array.isArray(tap) || tap.length !== 3 || !tap.every(num))
-      return false;
-    const [t, x, y] = tap as number[];
-    // a human cannot tap earlier than 120 ms after it appears, or later than the window
-    if (t < shownAt + 120 || t > shownAt + TAP_WINDOW) return false;
-    // it must land on the right target
-    if (!near(targets[i], x, y, TAP_R)) return false;
-    // the next target appears right after this tap
-    shownAt = t;
-  }
-  // all four passed
-  return true;
-}
-
-// ---------- moderate: Needle Stop ----------
-
-// the half width of the green zone in percent of the bar
-export const ZONE_HALF = 9;
-// pause after the first stop before the second bar starts
-export const NEEDLE_PAUSE = 500;
-
-// the setup of a Needle Stop round, two rounds each with a swing time, a start offset and a green zone centre
-export function needleSetup(seed: number) {
+// builds the whole road for a hidden seed, five junctions with three lanes each, only three of the four lane types show at each junction
+export function trafficGen(seed: number): Lane[][] {
   // seeded numbers
   const rng = makeRng(seed);
-  // build two rounds, the second one swings a bit faster
-  return [0, 1].map((i) => ({
-    // time of one full swing back and forth in milliseconds
-    period: (1800 - i * 300) * (0.9 + rng() * 0.2),
-    // where in the swing the needle starts
-    offset: rng() * 1000,
-    // middle of the green zone
-    centre: 25 + rng() * 50,
-  }));
-}
-
-// where the needle is, 0 to 100, at a time since its round began
-export function needleAt(period: number, offset: number, t: number): number {
-  // how far through one swing we are, 0 to 1
-  const u = ((t + offset) % period) / period;
-  // up on the first half, down on the second
-  return (u < 0.5 ? u * 2 : 2 - u * 2) * 100;
-}
-
-// stops are [firstStopTime, secondStopTime], times counted from the go signal, the second round starts NEEDLE_PAUSE after the first stop
-export function checkNeedle(seed: number, data: unknown): boolean {
-  // two numbers needed
-  if (!Array.isArray(data) || data.length !== 2 || !data.every(num))
-    return false;
-  const [t1, t2] = data as number[];
-  // the setup for both rounds
-  const [a, b] = needleSetup(seed);
-  // first stop must be human fast at the earliest and inside twelve seconds
-  if (t1 < 250 || t1 > 12_000) return false;
-  // the second round clock starts after the pause
-  const start2 = t1 + NEEDLE_PAUSE;
-  // second stop needs a human gap and a limit
-  if (t2 < start2 + 250 || t2 > start2 + 12_000) return false;
-  // both needles must be inside their green zones
-  const p1 = needleAt(a.period, a.offset, t1);
-  const p2 = needleAt(b.period, b.offset, t2 - start2);
-  // check both
-  return (
-    Math.abs(p1 - a.centre) <= ZONE_HALF && Math.abs(p2 - b.centre) <= ZONE_HALF
-  );
-}
-
-// ---------- hard: Stencil Trace ----------
-
-// how close a finger must get to a node
-export const NODE_R = 8;
-// time allowed for the whole trace
-export const TRACE_MS = 9000;
-
-// the six nodes of a Stencil Trace
-export const traceNodes = (seed: number): Spot[] => spots(makeRng(seed), 6, 22);
-
-// the path is a list of [time, x, y] points of one unbroken swipe
-export function checkTrace(seed: number, data: unknown): boolean {
-  // the nodes of this seed
-  const nodes = traceNodes(seed);
-  // a sane list of points
-  if (
-    !Array.isArray(data) ||
-    data.length < 6 ||
-    data.length > 700 ||
-    nodes.length !== 6
-  )
-    return false;
-  // the next node waiting to be reached
-  let next = 0;
-  // previous point for speed and gap checks
-  let prev: number[] | null = null;
-  // walk through the path
-  for (const p of data) {
-    // three finite numbers each
-    if (!Array.isArray(p) || p.length !== 3 || !p.every(num)) return false;
-    const [t, x, y] = p as number[];
-    // inside the time limit and the square
-    if (t < 0 || t > TRACE_MS || x < 0 || x > 100 || y < 0 || y > 100)
-      return false;
-    // times must not go backwards
-    if (prev) {
-      // gap since the last point
-      const dt = t - prev[0];
-      if (dt < 0 || dt > 400) return false;
-      // top finger speed, about 0.6 units per millisecond, a longer jump than that in one gap is a teleport, tiny gaps count as 30 ms because timers are not exact
-      const dist2 = (x - prev[1]) ** 2 + (y - prev[2]) ** 2;
-      if (dist2 > (0.6 * Math.max(dt, 30)) ** 2) return false;
+  // five junctions
+  return Array.from({ length: TRAFFIC.junctions }, () => {
+    // shuffle the four types and keep three
+    const types = ["clear", "busy", "signal", "unknown"];
+    for (let i = 3; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
     }
-    // reaching the waiting node moves the target on
-    if (next < 6 && near(nodes[next], x, y, NODE_R)) next++;
-    // remember this point
-    prev = [t, x, y];
-  }
-  // every node must have been reached in order
-  return next === 6;
+    // build the lanes
+    return types.slice(0, 3).map((type): Lane => {
+      // an open road, few cars
+      if (type === "clear")
+        return {
+          cue: {
+            cars: weighted(rng, [
+              [0, 0.45],
+              [1, 0.4],
+              [2, 0.15],
+            ]),
+            light: false,
+          },
+          delta: 2000,
+          what: "clear",
+        };
+      // a red light waiting, cars piled up behind it
+      if (type === "signal")
+        return {
+          cue: {
+            cars: weighted(rng, [
+              [0, 0.2],
+              [1, 0.4],
+              [2, 0.3],
+              [3, 0.1],
+            ]),
+            light: true,
+          },
+          delta: -6000,
+          what: "red",
+        };
+      // too far to read, the result is a gamble
+      if (type === "unknown") {
+        const pick = weighted<[number, What]>(rng, [
+          [[2000, "fogGood"], 0.4],
+          [[-3000, "fogBad"], 0.4],
+          [[-6000, "fogWorse"], 0.2],
+        ]);
+        return {
+          cue: { cars: -1, light: false },
+          delta: pick[0],
+          what: pick[1],
+        };
+      }
+      // busy, four in ten are a lie, a lie either opens up or is only slow, it is never a red light
+      if (rng() < 0.4) {
+        const open = rng() < 0.5;
+        return {
+          cue: {
+            cars: weighted(rng, [
+              [1, 0.2],
+              [2, 0.4],
+              [3, 0.4],
+            ]),
+            light: false,
+          },
+          delta: open ? 4000 : 0,
+          what: open ? "open" : "part",
+        };
+      }
+      // honestly busy
+      return {
+        cue: {
+          cars: weighted(rng, [
+            [2, 0.25],
+            [3, 0.4],
+            [4, 0.35],
+          ]),
+          light: false,
+        },
+        delta: -4000,
+        what: "jam",
+      };
+    });
+  });
 }
 
-// ---------- one door for all three ----------
+// what the player may see of the road
+export const cuesOf = (lanes: Lane[][]): Cue[][] =>
+  lanes.map((j) => j.map((l) => l.cue));
 
-// runs the right check for the kind, true means the player won
-export function checkSolo(
-  kind: "easy" | "moderate" | "hard",
+// the result of a traffic run after a number of milliseconds, picks holds the lane chosen at each junction, a missing pick means the middle lane
+export function trafficRun(
+  seed: number,
+  picks: (number | null)[],
+  elapsed: number,
+): { done: boolean; won: boolean; left: number } {
+  // the road
+  const road = trafficGen(seed);
+  // seconds gained or lost so far, in milliseconds
+  let sum = 0;
+  // each junction is crossed at the end of its driving time
+  for (let j = 0; j < TRAFFIC.junctions; j++) {
+    // the moment the car crosses it
+    const at = (j + 1) * TRAFFIC.drive;
+    // not reached yet
+    if (at > elapsed) break;
+    // the clock just before crossing, zero or less means the time ran out on the way
+    if (TRAFFIC.clock - at + sum <= 0)
+      return { done: true, won: false, left: 0 };
+    // the lane taken
+    const lane = picks[j] ?? 1;
+    // the lane decides the change
+    sum += road[j][lane].delta;
+    // the clock just after
+    if (TRAFFIC.clock - at + sum <= 0)
+      return { done: true, won: false, left: 0 };
+  }
+  // the clock right now, if it hit zero between junctions the run is over too
+  if (TRAFFIC.clock - elapsed + sum <= 0)
+    return { done: true, won: false, left: 0 };
+  // the finish is the end of the last junction
+  const end = TRAFFIC.junctions * TRAFFIC.drive;
+  // not there yet
+  if (elapsed < end) return { done: false, won: false, left: 0 };
+  // won, with this many seconds left
+  return {
+    done: true,
+    won: true,
+    left: Math.floor((TRAFFIC.clock - end + sum) / 1000),
+  };
+}
+
+// ---------- moderate and hard: live chases ----------
+
+// the result of a chase record, seconds left counted from the clock of the mode
+export function chaseRun(
+  kind: "moderate" | "hard",
   seed: number,
   data: unknown,
-): boolean {
-  // pick by kind
-  if (kind === "easy") return checkTap(seed, data);
-  if (kind === "moderate") return checkNeedle(seed, data);
-  return checkTrace(seed, data);
+): { won: boolean; left: number; tick: number } | null {
+  // play the record
+  const r = replay(kind, seed, data);
+  if (!r) return null;
+  // the clock of the mode in ticks
+  const max = kind === "moderate" ? 3000 : 6000;
+  // seconds left when it ended
+  return {
+    won: r.won,
+    tick: r.tick,
+    left: Math.floor(((max - r.tick) * TICK_MS) / 1000),
+  };
 }
