@@ -22,173 +22,248 @@ export const bonusFor = (
 ): number =>
   Math.max(0, Math.min(SOLO_REWARD[kind].points, Math.floor(secondsLeft)));
 
-// ---------- easy: Traffic Run ----------
+// ---------- easy: The Departure ----------
 
-// the clock, the driving time of one junction and the number of junctions and lanes
-export const TRAFFIC = { clock: 60000, drive: 10000, junctions: 5, lanes: 3 };
+// the round clock in milliseconds, the speed of the rickshaw in map units per second on a green and an amber light, and how long a light stays in each state of its bounce
+export const DEPART = {
+  deadline: 45000,
+  green: 13,
+  amber: 6,
+  cycle: [3000, 5000, 2000, 5000],
+};
 
-// what a lane looks like from far away, cars is how many cars are in it (minus one means fog, too far to see) and light is true when a traffic light stands there
-export type Cue = { cars: number; light: boolean };
+// the whole bounce cycle, green then amber then red then amber again
+const CYCLE = 15000;
 
-// what a lane turned out to be, shown to the player after the pick
-export type What =
-  | "clear"
-  | "jam"
-  | "open"
-  | "part"
-  | "red"
-  | "fogGood"
-  | "fogBad"
-  | "fogWorse";
-
-// a lane with its hidden answer, only the server ever holds this
-export type Lane = { cue: Cue; delta: number; what: What };
-
-// picks one of the values by weights that add up to one
-function weighted<T>(rng: () => number, items: [T, number][]): T {
-  // a roll between zero and one
-  let r = rng();
-  // walk down the list until the roll runs out
-  for (const [v, w] of items) {
-    if (r < w) return v;
-    r -= w;
-  }
-  // rounding left over, the last one
-  return items[items.length - 1][0];
+// the light of a road end at a moment, 0 green, 1 amber, 2 red, off is where the road end starts inside the cycle
+export function lightAt(off: number, t: number): number {
+  // the place inside the cycle
+  const p = (t + off) % CYCLE;
+  // green first, then amber, red, and amber again on the way back
+  return p < 3000 ? 0 : p < 8000 ? 1 : p < 10000 ? 2 : 1;
 }
 
-// builds the whole road for a hidden seed, five junctions with three lanes each, only three of the four lane types show at each junction
-export function trafficGen(seed: number): Lane[][] {
-  // seeded numbers
-  const rng = makeRng(seed);
-  // five junctions
-  return Array.from({ length: TRAFFIC.junctions }, () => {
-    // shuffle the four types and keep three
-    const types = ["clear", "busy", "signal", "unknown"];
-    for (let i = 3; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [types[i], types[j]] = [types[j], types[i]];
-    }
-    // build the lanes
-    return types.slice(0, 3).map((type): Lane => {
-      // an open road, few cars
-      if (type === "clear")
-        return {
-          cue: {
-            cars: weighted(rng, [
-              [0, 0.45],
-              [1, 0.4],
-              [2, 0.15],
-            ]),
-            light: false,
-          },
-          delta: 2000,
-          what: "clear",
-        };
-      // a red light waiting, cars piled up behind it
-      if (type === "signal")
-        return {
-          cue: {
-            cars: weighted(rng, [
-              [0, 0.2],
-              [1, 0.4],
-              [2, 0.3],
-              [3, 0.1],
-            ]),
-            light: true,
-          },
-          delta: -6000,
-          what: "red",
-        };
-      // too far to read, the result is a gamble
-      if (type === "unknown") {
-        const pick = weighted<[number, What]>(rng, [
-          [[2000, "fogGood"], 0.4],
-          [[-3000, "fogBad"], 0.4],
-          [[-6000, "fogWorse"], 0.2],
-        ]);
-        return {
-          cue: { cars: -1, light: false },
-          delta: pick[0],
-          what: pick[1],
-        };
+// one road between two junctions, len is its length, off holds the cycle start of the light at each end
+export type Road = { a: number; b: number; len: number; off: number[] };
+
+// the small city of a round
+export type City = {
+  x: number[];
+  y: number[];
+  roads: Road[];
+  adj: number[][];
+  start: number;
+  end: number;
+};
+
+// true when every junction can still be reached from the start while one road is closed, minus one closes nothing
+function reach(
+  n: number,
+  roads: Road[],
+  skip: number,
+  from: number,
+): boolean[] {
+  // junctions reached so far
+  const seen: boolean[] = Array(n).fill(false);
+  seen[from] = true;
+  const todo = [from];
+  while (todo.length) {
+    const c = todo.pop()!;
+    roads.forEach((r, i) => {
+      if (i === skip) return;
+      const o = r.a === c ? r.b : r.b === c ? r.a : -1;
+      if (o >= 0 && !seen[o]) {
+        seen[o] = true;
+        todo.push(o);
       }
-      // busy, four in ten are a lie, a lie either opens up or is only slow, it is never a red light
-      if (rng() < 0.4) {
-        const open = rng() < 0.5;
-        return {
-          cue: {
-            cars: weighted(rng, [
-              [1, 0.2],
-              [2, 0.4],
-              [3, 0.4],
-            ]),
-            light: false,
-          },
-          delta: open ? 4000 : 0,
-          what: open ? "open" : "part",
-        };
-      }
-      // honestly busy
-      return {
-        cue: {
-          cars: weighted(rng, [
-            [2, 0.25],
-            [3, 0.4],
-            [4, 0.35],
-          ]),
-          light: false,
-        },
-        delta: -4000,
-        what: "jam",
-      };
     });
-  });
+  }
+  return seen;
 }
 
-// what the player may see of the road
-export const cuesOf = (lanes: Lane[][]): Cue[][] =>
-  lanes.map((j) => j.map((l) => l.cue));
+// the ride along one road when the tap comes at a moment, a red light makes it wait until the light leaves red
+function ride(
+  r: Road,
+  from: number,
+  tap: number,
+): { enter: number; speed: number; arrive: number } {
+  // the light at the end where the rickshaw enters
+  const off = r.off[r.a === from ? 0 : 1];
+  // waiting out a red light in steps of a tenth of a second
+  let enter = tap;
+  for (let g = 0; g < 200 && lightAt(off, enter) === 2; g++) enter += 100;
+  // the speed of the light colour at that moment, and so the time the road takes
+  const speed = lightAt(off, enter) === 0 ? DEPART.green : DEPART.amber;
+  return { enter, speed, arrive: enter + Math.ceil((r.len * 1000) / speed) };
+}
 
-// the result of a traffic run after a number of milliseconds, picks holds the lane chosen at each junction, a missing pick means the middle lane
-export function trafficRun(
-  seed: number,
-  picks: (number | null)[],
-  elapsed: number,
-): { done: boolean; won: boolean; left: number } {
-  // the road
-  const road = trafficGen(seed);
-  // seconds gained or lost so far, in milliseconds
-  let sum = 0;
-  // each junction is crossed at the end of its driving time
-  for (let j = 0; j < TRAFFIC.junctions; j++) {
-    // the moment the car crosses it
-    const at = (j + 1) * TRAFFIC.drive;
-    // not reached yet
-    if (at > elapsed) break;
-    // the clock just before crossing, zero or less means the time ran out on the way
-    if (TRAFFIC.clock - at + sum <= 0)
-      return { done: true, won: false, left: 0 };
-    // the lane taken
-    const lane = picks[j] ?? 1;
-    // the lane decides the change
-    sum += road[j][lane].delta;
-    // the clock just after
-    if (TRAFFIC.clock - at + sum <= 0)
-      return { done: true, won: false, left: 0 };
+// the earliest the rickshaw can reach the end when it picks the best road and the best moment at every junction
+function bestArrival(city: City): number {
+  // earliest arrival at every junction, found like a shortest path
+  const best: number[] = Array(city.x.length).fill(Infinity);
+  best[city.start] = 0;
+  const done: boolean[] = Array(city.x.length).fill(false);
+  for (let k = 0; k < city.x.length; k++) {
+    // the closest junction not done yet
+    let u = -1;
+    for (let i = 0; i < best.length; i++)
+      if (!done[i] && (u < 0 || best[i] < best[u])) u = i;
+    if (u < 0 || best[u] === Infinity) break;
+    done[u] = true;
+    for (const ri of city.adj[u]) {
+      const r = city.roads[ri];
+      const v = r.a === u ? r.b : r.a;
+      // waiting at the junction is allowed, so try every moment of one whole cycle
+      for (let w = 0; w <= CYCLE; w += 100)
+        best[v] = Math.min(best[v], ride(r, u, best[u] + w).arrive);
+    }
   }
-  // the clock right now, if it hit zero between junctions the run is over too
-  if (TRAFFIC.clock - elapsed + sum <= 0)
-    return { done: true, won: false, left: 0 };
-  // the finish is the end of the last junction
-  const end = TRAFFIC.junctions * TRAFFIC.drive;
-  // not there yet
-  if (elapsed < end) return { done: false, won: false, left: 0 };
-  // won, with this many seconds left
+  return best[city.end];
+}
+
+// builds the city of a seed, twenty junctions on a loose grid, roads between neighbours, a start on the left and an end on the right
+export function buildCity(seed: number): City {
+  // a few tries, a layout is thrown away when it is not good enough
+  for (let attempt = 0; attempt < 80; attempt++) {
+    // seeded numbers, each try gets its own
+    const rng = makeRng((seed + attempt * 7919) >>> 0);
+    const cols = 5;
+    const rows = 4;
+    // junction positions, a grid with a little wobble
+    const x: number[] = [];
+    const y: number[] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        x.push(Math.round(30 + c * 60 + (rng() - 0.5) * 24));
+        y.push(Math.round(30 + r * 47 + (rng() - 0.5) * 20));
+      }
+    }
+    // candidate roads, sideways and up and down, each kept most of the time
+    const pairs: number[][] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (c + 1 < cols && rng() < 0.82) pairs.push([i, i + 1]);
+        if (r + 1 < rows && rng() < 0.82) pairs.push([i, i + cols]);
+        // one diagonal in a cell now and then
+        if (c + 1 < cols && r + 1 < rows && rng() < 0.22)
+          pairs.push(rng() < 0.5 ? [i, i + cols + 1] : [i + 1, i + cols]);
+      }
+    }
+    // the roads with lengths and the cycle start of the light at each end
+    const roads: Road[] = pairs.map(([a, b]) => ({
+      a,
+      b,
+      len: Math.max(
+        20,
+        Math.round(Math.sqrt((x[a] - x[b]) ** 2 + (y[a] - y[b]) ** 2)),
+      ),
+      off: [Math.floor(rng() * 150) * 100, Math.floor(rng() * 150) * 100],
+    }));
+    // every junction must be connected
+    if (!reach(cols * rows, roads, -1, 0).every(Boolean)) continue;
+    // a start in the two left columns and an end in the two right columns
+    const start = Math.floor(rng() * rows) * cols + Math.floor(rng() * 2);
+    const end = Math.floor(rng() * rows) * cols + 3 + Math.floor(rng() * 2);
+    // the fewest roads between them, found with a plain wave
+    const hops: number[] = Array(cols * rows).fill(-1);
+    hops[start] = 0;
+    const q = [start];
+    for (let i = 0; i < q.length; i++) {
+      for (const r of roads) {
+        const o = r.a === q[i] ? r.b : r.b === q[i] ? r.a : -1;
+        if (o >= 0 && hops[o] < 0) {
+          hops[o] = hops[q[i]] + 1;
+          q.push(o);
+        }
+      }
+    }
+    // far enough apart
+    if (hops[end] < 5) continue;
+    // a road that cannot be closed without cutting the start from the end is a bridge, a city with more than two of them has too few ways around
+    let bridges = 0;
+    for (let i = 0; i < roads.length; i++)
+      if (!reach(cols * rows, roads, i, start)[end]) bridges++;
+    if (bridges > 2) continue;
+    // the roads of each junction
+    const adj: number[][] = Array.from({ length: cols * rows }, () => []);
+    roads.forEach((r, i) => {
+      adj[r.a].push(i);
+      adj[r.b].push(i);
+    });
+    const city: City = { x, y, roads, adj, start, end };
+    // a city where even the perfect drive is almost late is thrown away, every round must be winnable with five seconds to spare
+    if (bestArrival(city) > DEPART.deadline - 5000) continue;
+    return city;
+  }
+  // not reachable in practice, the last layout of the seed is simply built plain
+  throw new Error("no city");
+}
+
+// one stretch of the drive
+export type Leg = {
+  from: number;
+  to: number;
+  road: number;
+  tap: number;
+  enter: number;
+  arrive: number;
+  speed: number;
+};
+
+// the drive that follows from the taps, each tap is [time, junction], null when the list is not a valid drive
+export function drive(city: City, moves: unknown): Leg[] | null {
+  // a short list of pairs
+  if (!Array.isArray(moves) || moves.length > 80) return null;
+  const legs: Leg[] = [];
+  // where the rickshaw is and when it is free to be told where to go
+  let at = city.start;
+  let free = 0;
+  for (const m of moves) {
+    // two whole numbers
+    if (
+      !Array.isArray(m) ||
+      m.length !== 2 ||
+      !Number.isInteger(m[0]) ||
+      !Number.isInteger(m[1])
+    )
+      return null;
+    const [tap, to] = m as number[];
+    // nothing is accepted after the end, nor before the rickshaw has arrived
+    if (at === city.end || tap < free || tap < 0) return null;
+    // the road between the two junctions
+    const road = city.adj[at].find(
+      (i) => city.roads[i].a === to || city.roads[i].b === to,
+    );
+    if (road === undefined) return null;
+    const r = city.roads[road];
+    // the ride along it
+    const { enter, speed, arrive } = ride(r, at, tap);
+    legs.push({ from: at, to, road, tap, enter, arrive, speed });
+    at = to;
+    free = arrive;
+  }
+  return legs;
+}
+
+// the result of a round, arrival is when the rickshaw got to the end (infinity when it never did)
+export function departRun(
+  seed: number,
+  moves: unknown,
+): { won: boolean; left: number; arrive: number; lastTap: number } | null {
+  // the city and the drive
+  const city = buildCity(seed);
+  const legs = drive(city, moves);
+  if (!legs) return null;
+  // the end reached or not
+  const last = legs[legs.length - 1];
+  const arrive = last && last.to === city.end ? last.arrive : Infinity;
+  const won = arrive <= DEPART.deadline;
   return {
-    done: true,
-    won: true,
-    left: Math.floor((TRAFFIC.clock - end + sum) / 1000),
+    won,
+    left: won ? Math.floor((DEPART.deadline - arrive) / 1000) : 0,
+    arrive,
+    lastTap: last ? last.tap : 0,
   };
 }
 
