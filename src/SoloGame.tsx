@@ -1,13 +1,13 @@
 // the three solo challenges: Traffic Run, Watchman Run and Getaway Run
 
 // React tools
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 // shapes sent between browser and server
 import type { Challenge, ChallengeRequest, Outcome } from "../shared/api";
 // the share card button
 import ShareButton from "./ShareButton";
 // the traffic rules and the rewards
-import { SOLO_REWARD, TRAFFIC } from "../shared/solo";
+import { DEPART, SOLO_REWARD, buildCity, drive, lightAt } from "../shared/solo";
 // the chase world, the same code the server replays
 import {
   CONE_LEN,
@@ -144,10 +144,10 @@ export default function SoloGame({
       {/* the play area takes whatever space is left */}
       <div className="relative mt-3 flex min-h-0 w-full flex-1 items-center justify-center">
         {phase === "play" && ticket && kind === "easy" && (
-          <Traffic
-            ticket={ticket}
+          <Departure
+            seed={ticket.seed}
             now={now}
-            onEnd={(r) => submit({}, r)}
+            onEnd={submit}
             route={[home ? area(home) : "", req.block ? area(req.block) : ""]}
           />
         )}
@@ -253,171 +253,29 @@ function useFrames() {
   }, []);
 }
 
-// ---------- Traffic Run ----------
+// ---------- The Departure ----------
 
-// one lane of the road as seen from far away
-function LaneView({
-  x,
-  cars,
-  light,
-  fog,
-  seedKey,
-  chosen,
-  shown,
-  sharp,
-}: {
-  x: number;
-  cars: number;
-  light: boolean;
-  fog: boolean;
-  seedKey: number;
-  chosen: boolean;
-  shown: string | null;
-  sharp: number;
-}) {
-  // cars sit at fixed slots down the lane, which slots are used depends on the junction and lane so they do not jump around
-  const slots = [18, 52, 86, 120, 154];
-  const used = [0, 1, 2, 3, 4]
-    .sort((a, b) => ((a * 7 + seedKey) % 5) - ((b * 7 + seedKey) % 5))
-    .slice(0, Math.max(0, cars));
-  return (
-    <g>
-      {/* the lane itself */}
-      <rect
-        x={x}
-        y="8"
-        width="86"
-        height="184"
-        rx="6"
-        className={
-          chosen
-            ? "fill-er-brown stroke-er-gold"
-            : "fill-er-dark stroke-er-brown"
-        }
-        strokeWidth="1.2"
-      />
-      {/* the dashed middle line */}
-      <line
-        x1={x + 43}
-        y1="12"
-        x2={x + 43}
-        y2="188"
-        className="stroke-er-brown"
-        strokeWidth="1"
-        strokeDasharray="6 8"
-      />
-      {/* the blur is strong when the junction is far and fades out as the car gets close */}
-      <filter id={`blur${x}`}>
-        <feGaussianBlur stdDeviation={(1 - sharp) * 7} />
-      </filter>
-      {/* the cars, blurred so the count is only a guess from far away */}
-      <g filter={`url(#blur${x})`} opacity={0.45 + sharp * 0.55}>
-        {used.map((s) => (
-          <rect
-            key={s}
-            x={x + 24 + ((s * 13 + seedKey) % 3) * 6}
-            y={slots[s]}
-            width="26"
-            height="22"
-            rx="4"
-            className="fill-er-amber"
-          />
-        ))}
-      </g>
-      {/* a red traffic light on a pole, too small to spot until the car is about halfway there */}
-      {light && sharp > 0.5 && (
-        <g opacity={(sharp - 0.5) * 2}>
-          <rect
-            x={x + 38}
-            y="12"
-            width="10"
-            height="26"
-            rx="3"
-            className="fill-er-black stroke-er-brown"
-          />
-          <circle cx={x + 43} cy="19" r="3.4" fill="#d9381e" />
-          <circle cx={x + 43} cy="31" r="3.4" className="fill-er-brown" />
-        </g>
-      )}
-      {/* fog hides what is in the lane */}
-      {fog && (
-        <g>
-          <rect
-            x={x}
-            y="8"
-            width="86"
-            height="184"
-            rx="6"
-            className="fill-er-black"
-            opacity="0.72"
-          />
-          <text
-            x={x + 43}
-            y="108"
-            textAnchor="middle"
-            fontSize="34"
-            className="fill-er-amber font-title"
-          >
-            ?
-          </text>
-        </g>
-      )}
-      {/* what the pick turned out to be */}
-      {shown && (
-        <text
-          x={x + 43}
-          y="186"
-          textAnchor="middle"
-          fontSize="11"
-          className="fill-er-gold font-title"
-        >
-          {shown}
-        </text>
-      )}
-    </g>
-  );
-}
+// the colours of a light, green amber and red
+const LIGHT = ["#3fae5a", "#ee8f1d", "#d9381e"];
 
-// the road, the clock and the lane picks
-function Traffic({
-  ticket,
+// the map, the lights and the rickshaw
+function Departure({
+  seed,
   now,
   onEnd,
   route,
 }: {
-  ticket: Challenge;
+  seed: number;
   now: () => number;
-  onEnd: (why: string) => void;
+  onEnd: (record: unknown, why: string) => void;
   route: string[];
 }) {
   // texts
   const { t } = useT();
-  // the lanes of every junction
-  const cues = ticket.cues!;
-  // the lane taken at each junction and what the server said about it
-  const [picks, setPicks] = useState<(number | null)[]>([
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
-  const [deltas, setDeltas] = useState<(number | null)[]>([
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
-  const [whats, setWhats] = useState<(string | null)[]>([
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
-  // picks that are still travelling to the server, the round is only handed in once they are home
-  const pending = useRef(0);
+  // the city of this round, built once
+  const city = useMemo(() => buildCity(seed), [seed]);
+  // the taps so far, each is a time and a junction
+  const [moves, setMoves] = useState<number[][]>([]);
   // set once the round was sent
   const sent = useRef(false);
   // redraw every frame
@@ -425,70 +283,57 @@ function Traffic({
 
   // time since the start
   const elapsed = now();
-  // the junction in front of the car
-  const j = Math.min(
-    TRAFFIC.junctions - 1,
-    Math.floor(elapsed / TRAFFIC.drive),
-  );
-  // seconds gained or lost at the junctions already crossed
-  let sum = 0;
-  for (let k = 0; k < TRAFFIC.junctions; k++)
-    if ((k + 1) * TRAFFIC.drive <= elapsed && deltas[k] !== null)
-      sum += deltas[k]!;
-  // the clock in milliseconds
-  const clock = TRAFFIC.clock - elapsed + sum;
+  // the drive that follows from the taps
+  const legs = drive(city, moves) ?? [];
+  const last = legs[legs.length - 1];
+  // the junction the rickshaw is at or heading to, and when it is free for the next tap
+  const at = last ? last.to : city.start;
+  const free = last ? last.arrive : 0;
+  // true when the rickshaw stands at a junction waiting for a tap
+  const ready = elapsed >= free && at !== city.end;
+  // the round is over at the finish or when the clock runs out
+  const over =
+    (at === city.end && elapsed >= free) || elapsed >= DEPART.deadline;
 
-  // takes a lane at a junction
-  const pick = (junction: number, lane: number) => {
-    // one pick per junction
-    if (picks[junction] !== null) return;
-    setPicks((p) => p.map((v, i) => (i === junction ? lane : v)));
-    sfx("click");
-    pending.current++;
-    call<{ delta: number; what: string }>("/api/pick", {
-      nonce: ticket.nonce,
-      junction,
-      lane,
-    })
-      .then((r) => {
-        setDeltas((d) => d.map((v, i) => (i === junction ? r.delta : v)));
-        setWhats((w) => w.map((v, i) => (i === junction ? r.what : v)));
-        // good news and bad news sound different
-        sfx(r.delta > 0 ? "hitHigh" : "miss");
-      })
-      .catch(() => {})
-      .finally(() => {
-        pending.current--;
-      });
-  };
-
-  // a junction without a pick near its end takes the middle lane
+  // hands the taps in once
   useEffect(() => {
-    if (picks[j] === null && elapsed >= (j + 1) * TRAFFIC.drive - 400)
-      pick(j, 1);
+    if (over && !sent.current) {
+      sent.current = true;
+      onEnd(moves, "time");
+    }
   });
 
-  // the round is over when the road is done or the clock is gone
-  const over = elapsed >= TRAFFIC.junctions * TRAFFIC.drive || clock <= 0;
-  useEffect(() => {
-    if (!over || sent.current) return;
-    // wait for the picks that are still on their way
-    const id = setInterval(() => {
-      if (pending.current === 0 && !sent.current) {
-        sent.current = true;
-        clearInterval(id);
-        onEnd("time");
-      }
-    }, 100);
-    return () => clearInterval(id);
-  }, [over]);
+  // where the rickshaw is drawn, on its junction or somewhere on the road it is driving
+  let rx = city.x[at];
+  let ry = city.y[at];
+  if (last && elapsed < free) {
+    // before the light lets it in, it stays at the junction it left
+    const from = last.from;
+    rx = city.x[from];
+    ry = city.y[from];
+    if (elapsed >= last.enter) {
+      // share of the road covered so far
+      const k = (elapsed - last.enter) / (last.arrive - last.enter);
+      rx = city.x[from] + (city.x[last.to] - city.x[from]) * k;
+      ry = city.y[from] + (city.y[last.to] - city.y[from]) * k;
+    }
+  }
+  // waiting at a red light right now
+  const waiting = !!last && elapsed < last.enter;
 
-  // how sharp the lanes look, zero right after a junction and full seven seconds into the stretch
-  const sharp = Math.max(0, Math.min(1, (elapsed - j * TRAFFIC.drive) / 7000));
-  // the car's place on the road, 0 to 1
-  const progress = Math.min(1, elapsed / (TRAFFIC.junctions * TRAFFIC.drive));
-  // the signed seconds of the latest reveal
-  const last = deltas[j] ?? null;
+  // takes a road from the junction the rickshaw stands at
+  const go = (node: number) => {
+    if (
+      !ready ||
+      city.adj[at].every(
+        (i) => city.roads[i].a !== node && city.roads[i].b !== node,
+      )
+    )
+      return;
+    sfx("click");
+    setMoves((m) => [...m, [now(), node]]);
+  };
+
   return (
     <div className="flex h-full w-full max-w-3xl flex-col items-center gap-2">
       {/* the route and the clock */}
@@ -499,60 +344,139 @@ function Traffic({
             : ""}
         </div>
         <div className="font-title text-3xl font-bold tracking-wider text-er-gold">
-          {(Math.max(0, clock) / 1000).toFixed(1)}
+          {(Math.max(0, DEPART.deadline - elapsed) / 1000).toFixed(1)}
         </div>
-        <div className="text-sm">{t("junctionOf", { n: j + 1 })}</div>
+        <div className="w-24" />
       </div>
-      {/* the three lanes */}
       <svg
         viewBox="0 0 300 200"
         className="panel min-h-0 w-full flex-1 touch-none select-none rounded-lg"
       >
-        {cues[j].map((c, lane) => (
-          <g
-            key={lane}
-            onPointerDown={() => pick(j, lane)}
-            className="cursor-pointer"
-          >
-            <LaneView
-              x={4 + lane * 98}
-              cars={c.cars}
-              light={c.light}
-              fog={c.cars < 0}
-              seedKey={j * 3 + lane + 1}
-              chosen={picks[j] === lane}
-              sharp={sharp}
-              shown={
-                picks[j] === lane && whats[j]
-                  ? t(("w_" + whats[j]) as Key)
-                  : null
-              }
-            />
-          </g>
-        ))}
-      </svg>
-      {/* a hint, or the change of the pick just made */}
-      <p className="h-5 text-sm text-er-amber">
-        {picks[j] === null
-          ? t("pickLane")
-          : last !== null
-            ? (last > 0 ? "+" : "") + last / 1000 + "s"
-            : t("laneTaken")}
-      </p>
-      {/* the whole road with the car */}
-      <div className="relative h-3 w-full rounded-full border border-er-brown bg-er-dark">
-        {Array.from({ length: TRAFFIC.junctions }, (_, k) => (
-          <div
-            key={k}
-            className="absolute inset-y-0 w-0.5 bg-er-brown"
-            style={{ left: `${((k + 1) / TRAFFIC.junctions) * 100}%` }}
+        {/* the roads */}
+        {city.roads.map((r, i) => (
+          <line
+            key={i}
+            x1={city.x[r.a]}
+            y1={city.y[r.a]}
+            x2={city.x[r.b]}
+            y2={city.y[r.b]}
+            className="stroke-er-brown"
+            strokeWidth="3"
+            strokeLinecap="round"
           />
         ))}
-        <div
-          className="absolute -top-1 h-5 w-5 rounded-full border-2 border-er-black bg-er-gold"
-          style={{ left: `calc(${progress * 100}% - 10px)` }}
+        {/* the light at each end of every road, a little way in from the junction */}
+        {city.roads.map((r, i) =>
+          [0, 1].map((e) => {
+            const from = e === 0 ? r.a : r.b;
+            const to = e === 0 ? r.b : r.a;
+            // the light sits at a fixed distance from its junction, a little further on short roads
+            const k = Math.min(0.3, 12 / r.len);
+            return (
+              <circle
+                key={`${i}-${e}`}
+                cx={city.x[from] + (city.x[to] - city.x[from]) * k}
+                cy={city.y[from] + (city.y[to] - city.y[from]) * k}
+                r="3"
+                fill={LIGHT[lightAt(r.off[e], elapsed)]}
+                stroke="#040200"
+                strokeWidth="0.8"
+              />
+            );
+          }),
+        )}
+        {/* the junctions, the ones the rickshaw may drive to next get a ring and a bigger tap area */}
+        {city.x.map((_, n) => {
+          const next =
+            ready &&
+            city.adj[at].some(
+              (i) => city.roads[i].a === n || city.roads[i].b === n,
+            );
+          return (
+            <g
+              key={n}
+              onPointerDown={() => go(n)}
+              className={next ? "cursor-pointer" : ""}
+            >
+              {next && (
+                <circle
+                  cx={city.x[n]}
+                  cy={city.y[n]}
+                  r="10"
+                  fill="none"
+                  className="stroke-er-gold"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 2"
+                />
+              )}
+              <circle
+                cx={city.x[n]}
+                cy={city.y[n]}
+                r={next ? 14 : 5}
+                fill="transparent"
+              />
+              {n === city.end ? (
+                <rect
+                  x={city.x[n] - 5}
+                  y={city.y[n] - 5}
+                  width="10"
+                  height="10"
+                  className="fill-er-gold stroke-er-black"
+                  strokeWidth="1"
+                />
+              ) : (
+                <circle
+                  cx={city.x[n]}
+                  cy={city.y[n]}
+                  r="4.5"
+                  className={
+                    n === city.start
+                      ? "fill-er-gold stroke-er-black"
+                      : "fill-er-dark stroke-er-amber"
+                  }
+                  strokeWidth="1"
+                />
+              )}
+            </g>
+          );
+        })}
+        {/* the names of the two ends */}
+        {route[0] && (
+          <text
+            x={city.x[city.start]}
+            y={city.y[city.start] - 9}
+            textAnchor="middle"
+            fontSize="7"
+            className="fill-er-gold font-title"
+          >
+            {route[0]}
+          </text>
+        )}
+        {route[1] && (
+          <text
+            x={city.x[city.end]}
+            y={city.y[city.end] - 9}
+            textAnchor="middle"
+            fontSize="7"
+            className="fill-er-gold font-title"
+          >
+            {route[1]}
+          </text>
+        )}
+        {/* the rickshaw */}
+        <circle
+          cx={rx}
+          cy={ry}
+          r="6"
+          fill="#ffffff"
+          stroke="#f9c043"
+          strokeWidth="2.5"
         />
-      </div>
+      </svg>
+      {/* what to do now */}
+      <p className="h-5 text-sm text-er-amber">
+        {waiting ? t("redWait") : ready ? t("tapNext") : ""}
+      </p>
     </div>
   );
 }
