@@ -11,13 +11,13 @@ export const TILE = 100;
 // milliseconds per simulation tick, the phone and the server both count in these
 export const TICK_MS = 20;
 // the player is a small square, this is half of its side
-export const HALF = 22;
+export const HALF = 18;
 // units the player moves each tick, straight, diagonals use about 70% of it on each axis
 export const PLAYER_SPEED = 5;
 // units a chaser moves each tick
 export const CHASER_SPEED = 4;
 // two bodies touch when both gaps are smaller than this
-const TOUCH = 40;
+const TOUCH = 36;
 // shortest allowed gap between two direction changes, in ticks, no thumb is faster than this
 export const MIN_GAP = 2;
 // most direction changes one record may hold
@@ -39,13 +39,13 @@ const WATCHER_SPEED = 3;
 export const CONE_LEN = 400;
 
 // getaway run numbers
-export const MAZE_W = 45;
-export const MAZE_H = 29;
+export const MAZE_W = 59;
+export const MAZE_H = 37;
 export const MAZE_TICKS = 6000;
 // the tick each of the five chasers arrives
 const ARRIVE = [0, 0, 1500, 3000, 4500];
 // how far from the player a late chaser appears, counted in tiles of path
-const LATE_GAP = 24;
+const LATE_GAP = 30;
 // bullet speeds, slow gun and fast gun, units per tick
 const BULLET_SPEED = [0, 8, 11];
 // ticks between two shots of each gun
@@ -296,7 +296,7 @@ function buildCity(
       let h = 3;
       let ox = 0;
       let oy = 0;
-      if (r >= 0.5 && r < 0.72) {
+      if (r >= 0.74 && r < 0.88) {
         // a thin bar, sideways or upright
         if (rng() < 0.5) {
           h = 1;
@@ -305,7 +305,7 @@ function buildCity(
           w = 1;
           ox = Math.floor(rng() * 3);
         }
-      } else if (r >= 0.72) {
+      } else if (r >= 0.88) {
         // an open yard
         w = 0;
         h = 0;
@@ -325,7 +325,7 @@ function buildCity(
   const ex = CITY_W - 1 - sx;
   const ey = CITY_H - 1 - sy;
   // a few lone crates in the streets, each one is dropped again when it would cut the city in two
-  for (let n = 0; n < 24; n++) {
+  for (let n = 0; n < 20; n++) {
     // a random street tile that is not a crossing
     const x = Math.floor(rng() * CITY_W);
     const y = Math.floor(rng() * CITY_H);
@@ -406,11 +406,11 @@ function buildMaze(rng: () => number): {
     for (let x = 1; x < MAZE_W - 1; x++) {
       // only the wall tiles that sit between two rooms
       if (g.wall[y * MAZE_W + x] === 0 || x % 2 === y % 2) continue;
-      if (rng() < 0.1) open(x, y);
+      if (rng() < 0.06) open(x, y);
     }
   }
   // a few open squares in the middle of the maze, room to run circles around a chaser
-  for (let n = 0; n < 14; n++) {
+  for (let n = 0; n < 22; n++) {
     // the top left room of a square that covers four rooms and the gaps between them
     const x0 = 3 + 2 * Math.floor(rng() * ((MAZE_W - 7) / 2));
     const y0 = 3 + 2 * Math.floor(rng() * ((MAZE_H - 7) / 2));
@@ -549,8 +549,8 @@ export function newSim(mode: ChaseMode, seed: number): Sim {
         cool: 0,
       });
     // place the first two now
-    placeAt(s, 0, draw(rng, behind(8, 12)) ?? draw(rng, floor)!);
-    placeAt(s, 1, draw(rng, behind(12, 18)) ?? draw(rng, floor)!);
+    placeAt(s, 0, draw(rng, behind(10, 14)) ?? draw(rng, floor)!);
+    placeAt(s, 1, draw(rng, behind(14, 22)) ?? draw(rng, floor)!);
   }
   return s;
 }
