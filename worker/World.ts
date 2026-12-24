@@ -28,14 +28,7 @@ import {
   weekStart,
 } from "../shared/rules";
 // the challenge kinds and solo rewards
-import {
-  SOLO_REWARD,
-  TRAFFIC,
-  cuesOf,
-  trafficGen,
-  type Kind,
-  type What,
-} from "../shared/solo";
+import { SOLO_REWARD, type Kind } from "../shared/solo";
 // gangs and leaderboards
 import {
   GANG_MAX,
@@ -56,7 +49,6 @@ export type StoredChallenge = {
   ref: string | null;
   duel: number | null;
   mult: number;
-  picks: string | null;
 };
 
 // what an attack did to the map
@@ -139,7 +131,6 @@ export class World extends DurableObject<Env> {
         "challenges ADD COLUMN duel INTEGER",
         "challenges ADD COLUMN mult REAL NOT NULL DEFAULT 1",
         "players ADD COLUMN home_open INTEGER NOT NULL DEFAULT 0",
-        "challenges ADD COLUMN picks TEXT",
       ]) {
         try {
           sql.exec(`ALTER TABLE ${col}`);
@@ -557,7 +548,7 @@ export class World extends DurableObject<Env> {
     // random ticket number and random seed, the chase games never repeat a layout for the same player within a hundred rounds
     const nonce = crypto.randomUUID();
     const seed =
-      kind === "moderate" || kind === "hard"
+      kind !== "duel"
         ? this.freshSeed(id, kind)
         : crypto.getRandomValues(new Uint32Array(1))[0];
     // store it
@@ -572,14 +563,11 @@ export class World extends DurableObject<Env> {
       defend,
       mult,
     );
-    // Traffic Run keeps its seed secret, the player only gets what the lanes look like from afar
-    if (kind === "easy")
-      return { nonce, seed: 0, kind, cues: cuesOf(trafficGen(seed)) };
     // send it to the player
     return { nonce, seed, kind };
   }
 
-  // a new seed for a chase game that this player has not had in the last hundred rounds
+  // a new seed for a solo game that this player has not had in the last hundred rounds
   private freshSeed(id: string, kind: string): number {
     // a few tries, a clash is nearly impossible anyway
     let seed = 0;
@@ -615,51 +603,12 @@ export class World extends DurableObject<Env> {
     return seed;
   }
 
-  // a lane pick in Traffic Run, the answer is only told once the pick is made
-  pick(
-    id: string,
-    nonce: string,
-    junction: number,
-    lane: number,
-  ): { delta: number; what: What } | string {
-    // the open ticket of this player
-    const row = this.sql
-      .exec<{
-        kind: string;
-        seed: number;
-        issued: number;
-        picks: string | null;
-      }>("SELECT kind, seed, issued, picks FROM challenges WHERE nonce = ? AND player = ? AND done = 0", nonce, id)
-      .toArray()[0];
-    if (!row || row.kind !== "easy") return "bad ticket";
-    // real time since the run began
-    const elapsed = Date.now() - row.issued;
-    // a pick belongs to the stretch of road in front of that junction
-    if (
-      elapsed < junction * TRAFFIC.drive - 300 ||
-      elapsed > (junction + 1) * TRAFFIC.drive + 2000
-    )
-      return "bad timing";
-    // one pick per junction
-    const picks = (row.picks ?? "-----").split("");
-    if (picks[junction] !== "-") return "picked";
-    picks[junction] = String(lane);
-    this.sql.exec(
-      "UPDATE challenges SET picks = ? WHERE nonce = ?",
-      picks.join(""),
-      nonce,
-    );
-    // the hidden answer of that lane
-    const l = trafficGen(row.seed)[junction][lane];
-    return { delta: l.delta, what: l.what };
-  }
-
   // uses up a ticket, returns it once and only once and only to the player it was issued to
   finish(id: string, nonce: string): StoredChallenge | null {
     // find an unused ticket of this player
     const rows = this.sql
       .exec<StoredChallenge>(
-        "SELECT kind, seed, issued, ref, duel, mult, picks FROM challenges WHERE nonce = ? AND player = ? AND done = 0",
+        "SELECT kind, seed, issued, ref, duel, mult FROM challenges WHERE nonce = ? AND player = ? AND done = 0",
         nonce,
         id,
       )

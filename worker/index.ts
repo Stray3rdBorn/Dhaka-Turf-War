@@ -19,7 +19,8 @@ import {
   SOLO_REWARD,
   bonusFor,
   chaseRun,
-  trafficRun,
+  departRun,
+  DEPART,
   type Kind,
 } from "../shared/solo";
 import { TICK_MS } from "../shared/chase";
@@ -188,7 +189,7 @@ function endOf(kind: Kind, data: unknown): number {
   // the last move starts with its time
   const last = data[data.length - 1];
   const at = Array.isArray(last) ? Number(last[0]) || 0 : 0;
-  // chase records count in ticks, Traffic Run keeps its picks on the server
+  // chase records count in ticks, The Departure checks its own timing
   return kind === "moderate" || kind === "hard"
     ? at * TICK_MS
     : kind === "easy"
@@ -273,7 +274,6 @@ export default {
       pathname === "/api/claim" ||
       pathname === "/api/challenge" ||
       pathname === "/api/submit" ||
-      pathname === "/api/pick" ||
       pathname === "/api/gang" ||
       pathname === "/api/rehome"
     ) {
@@ -366,24 +366,6 @@ export default {
         return reply(ticket, 200, extra);
       }
 
-      // a lane pick in Traffic Run
-      if (pathname === "/api/pick") {
-        if (
-          typeof data.nonce !== "string" ||
-          !Number.isInteger(data.junction) ||
-          !Number.isInteger(data.lane)
-        )
-          return reply({ error: "bad request" }, 400, extra);
-        const junction = data.junction as number;
-        const lane = data.lane as number;
-        if (junction < 0 || junction > 4 || lane < 0 || lane > 2)
-          return reply({ error: "bad request" }, 400, extra);
-        const result = await world.pick(g.id, data.nonce, junction, lane);
-        if (typeof result === "string")
-          return reply({ error: result }, 409, extra);
-        return reply(result, 200, extra);
-      }
-
       // hand in a finished challenge
       if (typeof data.nonce !== "string")
         return reply({ error: "bad request" }, 400, extra);
@@ -454,13 +436,13 @@ export default {
       let won = false;
       let left = 0;
       if (ticket.kind === "easy") {
-        // the picks as stored, a dash is a junction without a pick
-        const picks = (ticket.picks ?? "-----")
-          .split("")
-          .map((c) => (c === "-" ? null : Number(c)));
-        const run = trafficRun(ticket.seed, picks, elapsed);
-        // the road is not finished and the clock is not out yet
-        if (!run.done) return reply({ error: "bad timing" }, 400, extra);
+        // replay the taps on the city of the seed
+        const run = departRun(ticket.seed, data.data);
+        if (!run) return reply({ error: "rejected" }, 400, extra);
+        // no tap can come from the future, and the drive cannot be faster than the real clock
+        const end = run.won ? run.arrive : DEPART.deadline;
+        if (run.lastTap > elapsed + 500 || end > elapsed + 1500)
+          return reply({ error: "bad timing" }, 400, extra);
         won = run.won;
         left = run.left;
       } else {
