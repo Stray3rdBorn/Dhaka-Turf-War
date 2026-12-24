@@ -35,7 +35,7 @@ export const DEPART = {
 // the whole bounce cycle, green then amber then red then amber again
 const CYCLE = 15000;
 
-// the light of a road end at a moment, 0 green, 1 amber, 2 red, off is where the road end starts inside the cycle
+// the light of a road at a moment, 0 green, 1 amber, 2 red, off is where the road starts inside the cycle
 export function lightAt(off: number, t: number): number {
   // the place inside the cycle
   const p = (t + off) % CYCLE;
@@ -43,8 +43,8 @@ export function lightAt(off: number, t: number): number {
   return p < 3000 ? 0 : p < 8000 ? 1 : p < 10000 ? 2 : 1;
 }
 
-// one road between two junctions, len is its length, off holds the cycle start of the light at each end
-export type Road = { a: number; b: number; len: number; off: number[] };
+// one road between two junctions, len is its length, off is where its light starts inside the cycle, the light stands at the a end and rules both directions
+export type Road = { a: number; b: number; len: number; off: number };
 
 // the small city of a round
 export type City = {
@@ -87,8 +87,8 @@ function ride(
   from: number,
   tap: number,
 ): { enter: number; speed: number; arrive: number } {
-  // the light at the end where the rickshaw enters
-  const off = r.off[r.a === from ? 0 : 1];
+  // the light of the road
+  const off = r.off;
   // waiting out a red light in steps of a tenth of a second
   let enter = tap;
   for (let g = 0; g < 200 && lightAt(off, enter) === 2; g++) enter += 100;
@@ -121,10 +121,36 @@ function bestArrival(city: City): number {
   return best[city.end];
 }
 
+// the arrival of a driver who always takes the fewest roads and taps the moment the rickshaw is free
+function plainArrival(city: City, hops: number[]): number {
+  // walk back from the end, always stepping to a junction one road closer to the start
+  const path = [city.end];
+  while (path[0] !== city.start) {
+    const c = path[0];
+    // the first neighbour one road closer
+    const r = city.adj[c]
+      .map((i) => city.roads[i])
+      .find((r) => hops[r.a === c ? r.b : r.a] === hops[c] - 1)!;
+    path.unshift(r.a === c ? r.b : r.a);
+  }
+  // drive it
+  let t = 0;
+  for (let i = 1; i < path.length; i++) {
+    const r =
+      city.roads[
+        city.adj[path[i - 1]].find(
+          (k) => city.roads[k].a === path[i] || city.roads[k].b === path[i],
+        )!
+      ];
+    t = ride(r, path[i - 1], t).arrive;
+  }
+  return t;
+}
+
 // builds the city of a seed, twenty junctions on a loose grid, roads between neighbours, a start on the left and an end on the right
 export function buildCity(seed: number): City {
   // a few tries, a layout is thrown away when it is not good enough
-  for (let attempt = 0; attempt < 80; attempt++) {
+  for (let attempt = 0; attempt < 700; attempt++) {
     // seeded numbers, each try gets its own
     const rng = makeRng((seed + attempt * 7919) >>> 0);
     const cols = 5;
@@ -158,7 +184,7 @@ export function buildCity(seed: number): City {
         20,
         Math.round(Math.sqrt((x[a] - x[b]) ** 2 + (y[a] - y[b]) ** 2)),
       ),
-      off: [Math.floor(rng() * 150) * 100, Math.floor(rng() * 150) * 100],
+      off: Math.floor(rng() * 150) * 100,
     }));
     // every junction must be connected
     if (!reach(cols * rows, roads, -1, 0).every(Boolean)) continue;
@@ -178,8 +204,8 @@ export function buildCity(seed: number): City {
         }
       }
     }
-    // far enough apart
-    if (hops[end] < 5) continue;
+    // far enough apart but not too far
+    if (hops[end] < 5 || hops[end] > 6) continue;
     // a road that cannot be closed without cutting the start from the end is a bridge, a city with more than two of them has too few ways around
     let bridges = 0;
     for (let i = 0; i < roads.length; i++)
@@ -192,8 +218,13 @@ export function buildCity(seed: number): City {
       adj[r.b].push(i);
     });
     const city: City = { x, y, roads, adj, start, end };
-    // a city where even the perfect drive is almost late is thrown away, every round must be winnable with five seconds to spare
-    if (bestArrival(city) > DEPART.deadline - 5000) continue;
+    // every round must be a similar fight, the perfect drive takes 26 to 31 seconds and the plain shortest road 42 to 49
+    // a seed that finds nothing within the bands gets wider bands as the tries go on, so a city is always found
+    const wide = attempt < 250 ? 0 : attempt < 450 ? 3000 : 9000;
+    const best = bestArrival(city);
+    if (best < 26000 - wide || best > 31000 + wide) continue;
+    const plain = plainArrival(city, hops);
+    if (plain < 42000 - wide || plain > 49000 + wide) continue;
     return city;
   }
   // not reachable in practice, the last layout of the seed is simply built plain

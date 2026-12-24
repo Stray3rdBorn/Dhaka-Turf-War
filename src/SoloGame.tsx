@@ -335,7 +335,7 @@ function Departure({
   };
 
   return (
-    <div className="flex h-full w-full max-w-3xl flex-col items-center gap-2">
+    <div className="flex h-full w-full max-w-6xl flex-col items-center gap-2">
       {/* the route and the clock */}
       <div className="flex w-full items-end justify-between px-1">
         <div className="text-sm">
@@ -349,7 +349,7 @@ function Departure({
         <div className="w-24" />
       </div>
       <svg
-        viewBox="0 0 300 200"
+        viewBox="6 8 288 184"
         className="panel min-h-0 w-full flex-1 touch-none select-none rounded-lg"
       >
         {/* the roads */}
@@ -361,30 +361,47 @@ function Departure({
             x2={city.x[r.b]}
             y2={city.y[r.b]}
             className="stroke-er-brown"
-            strokeWidth="3"
+            strokeWidth="4.5"
             strokeLinecap="round"
           />
         ))}
-        {/* the light at each end of every road, a little way in from the junction */}
-        {city.roads.map((r, i) =>
-          [0, 1].map((e) => {
-            const from = e === 0 ? r.a : r.b;
-            const to = e === 0 ? r.b : r.a;
-            // the light sits at a fixed distance from its junction, a little further on short roads
-            const k = Math.min(0.3, 12 / r.len);
-            return (
-              <circle
-                key={`${i}-${e}`}
-                cx={city.x[from] + (city.x[to] - city.x[from]) * k}
-                cy={city.y[from] + (city.y[to] - city.y[from]) * k}
-                r="3"
-                fill={LIGHT[lightAt(r.off[e], elapsed)]}
-                stroke="#040200"
+        {/* one signal pole at the start of every road, beside the road, its light rules both directions */}
+        {city.roads.map((r, i) => {
+          // the pole stands a short way along the road from its first junction
+          const k = Math.min(0.3, 14 / r.len);
+          const px = city.x[r.a] + (city.x[r.b] - city.x[r.a]) * k;
+          const py = city.y[r.a] + (city.y[r.b] - city.y[r.a]) * k;
+          // a step sideways from the road, to the left of the way it runs
+          const sx = (-(city.y[r.b] - city.y[r.a]) / r.len) * 7;
+          const sy = ((city.x[r.b] - city.x[r.a]) / r.len) * 7;
+          return (
+            <g key={i}>
+              <line
+                x1={px}
+                y1={py}
+                x2={px + sx}
+                y2={py + sy}
+                className="stroke-er-dark"
+                strokeWidth="1.6"
+              />
+              <rect
+                x={px + sx - 3.6}
+                y={py + sy - 3.6}
+                width="7.2"
+                height="7.2"
+                rx="2"
+                className="fill-er-black stroke-er-amber"
                 strokeWidth="0.8"
               />
-            );
-          }),
-        )}
+              <circle
+                cx={px + sx}
+                cy={py + sy}
+                r="2.5"
+                fill={LIGHT[lightAt(r.off, elapsed)]}
+              />
+            </g>
+          );
+        })}
         {/* the junctions, the ones the rickshaw may drive to next get a ring and a bigger tap area */}
         {city.x.map((_, n) => {
           const next =
@@ -417,10 +434,10 @@ function Departure({
               />
               {n === city.end ? (
                 <rect
-                  x={city.x[n] - 5}
-                  y={city.y[n] - 5}
-                  width="10"
-                  height="10"
+                  x={city.x[n] - 6.5}
+                  y={city.y[n] - 6.5}
+                  width="13"
+                  height="13"
                   className="fill-er-gold stroke-er-black"
                   strokeWidth="1"
                 />
@@ -428,7 +445,7 @@ function Departure({
                 <circle
                   cx={city.x[n]}
                   cy={city.y[n]}
-                  r="4.5"
+                  r={n === city.start ? 6 : 3.6}
                   className={
                     n === city.start
                       ? "fill-er-gold stroke-er-black"
@@ -444,9 +461,9 @@ function Departure({
         {route[0] && (
           <text
             x={city.x[city.start]}
-            y={city.y[city.start] - 9}
+            y={city.y[city.start] - 11}
             textAnchor="middle"
-            fontSize="7"
+            fontSize="8"
             className="fill-er-gold font-title"
           >
             {route[0]}
@@ -455,9 +472,9 @@ function Departure({
         {route[1] && (
           <text
             x={city.x[city.end]}
-            y={city.y[city.end] - 9}
+            y={city.y[city.end] - 11}
             textAnchor="middle"
-            fontSize="7"
+            fontSize="8"
             className="fill-er-gold font-title"
           >
             {route[1]}
@@ -467,10 +484,10 @@ function Departure({
         <circle
           cx={rx}
           cy={ry}
-          r="6"
+          r="5"
           fill="#ffffff"
           stroke="#f9c043"
-          strokeWidth="2.5"
+          strokeWidth="2.2"
         />
       </svg>
       {/* what to do now */}
