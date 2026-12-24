@@ -31,8 +31,6 @@ export type Challenge = {
   seed: number;
   // which kind it is
   kind: Kind;
-  // Traffic Run only, what each lane looks like at each junction
-  cues?: { cars: number; light: boolean }[][];
 };
 
 // what the browser asks for when starting a challenge
