@@ -5,8 +5,8 @@ import { makeRng } from "./rng";
 // the two live chase games live in their own file
 import { TICK_MS, replay } from "./chase";
 
-// the four kinds of challenge a player can ask for
-export type Kind = "duel" | "easy" | "moderate" | "hard";
+// the three kinds of solo challenge a player can ask for
+export type Kind = "easy" | "moderate" | "hard";
 
 // splash percent and base points for a win in each solo tier, the time left adds a bonus on top of the points
 export const SOLO_REWARD = {

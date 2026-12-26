@@ -33,14 +33,78 @@ export type Challenge = {
   kind: Kind;
 };
 
-// what the browser asks for when starting a challenge
+// what the browser asks for when starting a solo challenge
 export type ChallengeRequest = {
   // the kind
   kind: Kind;
   // the block to attack, left out for practice
   block?: string;
-  // the duel to defend, left out otherwise
-  defend?: number;
+};
+
+// a live fight the browser wants to open, a raid on a block, accepting a call, or a friendly arena fight
+export type FightRequest =
+  | { mode: "raid"; block: string }
+  | { mode: "defend"; fight: number }
+  | { mode: "arena" };
+
+// the player's fighter
+export type FighterInfo = {
+  body: string;
+  band: string;
+  style: number;
+  streak: number;
+  best: number;
+  unlocked: number;
+};
+
+// how a live fight ended for one side
+export type FightEnd = {
+  // true won, false lost, null draw
+  won: boolean | null;
+  // battle points earned
+  points: number;
+  // paint pushed in percent, raids only
+  splash: number;
+  // true when the block fell
+  flipped: boolean;
+  // the block of a raid
+  area: string | null;
+  // win streak now and best
+  streak: number;
+  best: number;
+  // a headband style that just opened
+  unlocked: number | null;
+  // fights won and lost against this opponent
+  h2h: { won: number; lost: number };
+  // id of the replay
+  replay: string;
+  // new total points
+  total: number;
+};
+
+// where a raid waiting for a defender stands
+export type FightState =
+  | { state: "none" }
+  | { state: "calling"; left: number }
+  | { state: "live"; match: string }
+  | { state: "landed"; splash: number; flipped: boolean; points: number }
+  | { state: "void" }
+  | { state: "ended" };
+
+// the arena queue
+export type ArenaState =
+  | { state: "waiting" }
+  | { state: "matched"; match: string }
+  | { state: "none" };
+
+// a saved fight for the replay page
+export type ReplayData = {
+  rules: string;
+  players: { nick: string; body: string; band: string; style: number }[];
+  log: [number, number, number][];
+  wins: number[];
+  winner: number;
+  at: number;
 };
 
 // what the server sends back after a challenge
@@ -53,16 +117,10 @@ export type Outcome = {
   splash: number;
   // new total points
   total: number;
-  // duel details
-  detail?: { score: number; hits: number; shots: number };
   // the block that was attacked, if this was an attack
   area?: string;
   // true when this hit made the block fall
   flipped?: boolean;
-  // true when a duel attack is waiting for defenders
-  pending?: boolean;
-  // true when a defender beat the attacker
-  defended?: boolean;
   // solo wins, seconds left on the clock and the points that came from it
   left?: number;
   bonus?: number;
