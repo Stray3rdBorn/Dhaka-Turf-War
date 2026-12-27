@@ -7,6 +7,8 @@ import { AREA_LIST } from "../shared/mapGraph";
 import type { SkyState, Weather } from "../shared/skyState";
 // the game database class has to be exported from the main file so Cloudflare can find it
 export { World } from "./World";
+// the live fight room class, Cloudflare finds it here too
+export { Match } from "./Match";
 import type { World } from "./World";
 // the database as a typed handle, there is only one, named main
 const db = (env: Env) =>
@@ -14,7 +16,6 @@ const db = (env: Env) =>
 // the shared rules and shapes
 import type { Outcome } from "../shared/api";
 import { cleanNickname } from "../shared/nickname";
-import { DUEL_MS, replayDuel } from "../shared/duel";
 import {
   SOLO_REWARD,
   bonusFor,
@@ -190,11 +191,7 @@ function endOf(kind: Kind, data: unknown): number {
   const last = data[data.length - 1];
   const at = Array.isArray(last) ? Number(last[0]) || 0 : 0;
   // chase records count in ticks, The Departure checks its own timing
-  return kind === "moderate" || kind === "hard"
-    ? at * TICK_MS
-    : kind === "easy"
-      ? 0
-      : at;
+  return kind === "moderate" || kind === "hard" ? at * TICK_MS : 0;
 }
 
 // Cloudflare calls this for every /api request
@@ -269,9 +266,70 @@ export default {
         g.cookie ? { "Set-Cookie": g.cookie } : undefined,
       );
     }
+    // the fighter door sends the look and the streak of the caller
+    if (pathname === "/api/fighter") {
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      const g = await guest(request, env);
+      return reply(
+        await db(env).fighterInfo(g.id),
+        200,
+        g.cookie ? { "Set-Cookie": g.cookie } : undefined,
+      );
+    }
+    // a saved fight for the replay page, public by its secret looking id
+    if (pathname === "/api/replay") {
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      const id = new URL(request.url).searchParams.get("id");
+      const data =
+        id && /^[a-z0-9]{8}$/.test(id) ? await db(env).replayOf(id) : null;
+      return data ? reply(data) : reply({ error: "no replay" }, 404);
+    }
+    // the raid state, the arena queue
+    if (
+      pathname === "/api/fightstate" ||
+      (pathname === "/api/arena" && request.method === "GET")
+    ) {
+      if (request.method !== "GET")
+        return reply({ error: "method not allowed" }, 405);
+      const g = await guest(request, env);
+      const extra = g.cookie ? { "Set-Cookie": g.cookie } : undefined;
+      if (pathname === "/api/arena")
+        return reply(await db(env).arenaPoll(g.id), 200, extra);
+      const fight = Number(new URL(request.url).searchParams.get("fight"));
+      return Number.isInteger(fight)
+        ? reply(await db(env).fightState(g.id, fight), 200, extra)
+        : reply({ error: "bad request" }, 400, extra);
+    }
+    // the live fight socket, only players the database seated can enter the room
+    if (pathname === "/api/fight") {
+      if (request.headers.get("Upgrade") !== "websocket")
+        return reply({ error: "bad request" }, 426);
+      // pages of other sites cannot open sockets for the player
+      if (request.headers.get("Origin") !== new URL(request.url).origin)
+        return reply({ error: "bad request" }, 403);
+      // the room name is a random id
+      const m = new URL(request.url).searchParams.get("m");
+      if (!m || !/^[0-9a-f-]{36}$/.test(m))
+        return reply({ error: "bad request" }, 400);
+      // a request without a valid cookie is a new guest and has no seat
+      const g = await guest(request, env);
+      if (g.cookie) return reply({ error: "nofight" }, 403);
+      const seat = await db(env).seatFor(g.id, m);
+      if (!seat) return reply({ error: "nofight" }, 403);
+      // the seat travels in a header only this door can set
+      const headers = new Headers(request.headers);
+      headers.set("X-Seat", JSON.stringify(seat));
+      return env.MATCH.getByName(m).fetch(new Request(request, { headers }));
+    }
     // writing doors
     if (
       pathname === "/api/claim" ||
+      pathname === "/api/raid" ||
+      pathname === "/api/accept" ||
+      pathname === "/api/look" ||
+      pathname === "/api/arena" ||
       pathname === "/api/challenge" ||
       pathname === "/api/submit" ||
       pathname === "/api/gang" ||
@@ -342,24 +400,57 @@ export default {
         return reply(await world.me(g.id), 200, extra);
       }
 
+      // start a raid on a block
+      if (pathname === "/api/raid") {
+        if (typeof data.block !== "string")
+          return reply({ error: "bad request" }, 400, extra);
+        const out = await world.raid(g.id, data.block);
+        return typeof out === "string"
+          ? reply({ error: out }, 409, extra)
+          : reply(out, 200, extra);
+      }
+      // accept a raid call
+      if (pathname === "/api/accept") {
+        if (!Number.isInteger(data.fight))
+          return reply({ error: "bad request" }, 400, extra);
+        const out = await world.acceptCall(g.id, data.fight as number);
+        return typeof out === "string"
+          ? reply({ error: out }, 409, extra)
+          : reply(out, 200, extra);
+      }
+      // save a look
+      if (pathname === "/api/look") {
+        const result = await world.setLook(
+          g.id,
+          data.body,
+          data.band,
+          data.style,
+        );
+        if (result !== "ok") return reply({ error: result }, 409, extra);
+        return reply(await world.fighterInfo(g.id), 200, extra);
+      }
+      // join or leave the arena queue
+      if (pathname === "/api/arena") {
+        if (data.action === "leave") {
+          await world.arenaLeave(g.id);
+          return reply({ state: "none" }, 200, extra);
+        }
+        const out = await world.arenaJoin(g.id);
+        return typeof out === "string"
+          ? reply({ error: out }, 409, extra)
+          : reply(out, 200, extra);
+      }
+
       // ask for a challenge
       if (pathname === "/api/challenge") {
-        // only the four known kinds
+        // only the three solo kinds
         const kind = data.kind;
-        if (
-          kind !== "duel" &&
-          kind !== "easy" &&
-          kind !== "moderate" &&
-          kind !== "hard"
-        )
+        if (kind !== "easy" && kind !== "moderate" && kind !== "hard")
           return reply({ error: "bad kind" }, 400, extra);
-        // an attack names a block, a defence names a duel, practice names neither
+        // an attack names a block, practice names none
         const block = typeof data.block === "string" ? data.block : null;
-        const defend = Number.isInteger(data.defend)
-          ? (data.defend as number)
-          : null;
         // get a ticket or a short reason why not
-        const ticket = await world.begin(g.id, kind, block, defend);
+        const ticket = await world.begin(g.id, kind, block);
         if (ticket === "slow") return reply({ error: "slow down" }, 429, extra);
         if (typeof ticket === "string")
           return reply({ error: ticket }, 409, extra);
@@ -375,62 +466,12 @@ export default {
         return reply({ error: "unknown or used ticket" }, 400, extra);
       // real time since the ticket was issued
       const elapsed = Date.now() - ticket.issued;
-      // nothing can be finished in under a third of a second or left open for two minutes
-      if (elapsed < 300 || elapsed > DUEL_MS + 120_000)
+      // nothing can be finished in under a third of a second or left open for five minutes
+      if (elapsed < 300 || elapsed > 300_000)
         return reply({ error: "bad timing" }, 400, extra);
       // the record cannot claim to be longer than the time that really passed
       if (endOf(ticket.kind, data.data) > elapsed + 1500)
         return reply({ error: "bad timing" }, 400, extra);
-
-      // a duel is replayed on the server
-      if (ticket.kind === "duel") {
-        // a duel cannot end before the round is over
-        if (elapsed < DUEL_MS - 1000)
-          return reply({ error: "bad timing" }, 400, extra);
-        // replay it
-        const result = replayDuel(ticket.seed, data.data);
-        if (!result) return reply({ error: "rejected" }, 400, extra);
-        // add the points
-        // a round with no block and no duel behind it is practice, it never counts as battle points
-        const practice = ticket.ref === null && ticket.duel === null;
-        const total = await world.award(g.id, "duel", result.score, !practice);
-        // the base answer
-        const out: Outcome = {
-          won: true,
-          points: result.score,
-          splash: 0,
-          total,
-          detail: result,
-        };
-        // a defence decides the duel
-        if (ticket.duel !== null) {
-          const verdict = await world.defend(g.id, ticket.duel, result.score);
-          if (!verdict) return reply({ error: "too late" }, 409, extra);
-          out.area = verdict.area;
-          out.defended = verdict.defended;
-          out.won = verdict.defended;
-          out.flipped = verdict.flipped;
-          // the defence bonus counts in the answer
-          out.points += verdict.bonus;
-          out.total = verdict.total;
-        } else if (ticket.ref) {
-          // an attack waits for defenders
-          await world.postDuel(g.id, ticket.ref, result.score, ticket.mult);
-          out.area = ticket.ref;
-          out.pending = true;
-        } else
-          await world.note(
-            g.id,
-            "practice",
-            "duel",
-            null,
-            result.score,
-            0,
-            0,
-            "done",
-          );
-        return reply(out, 200, extra);
-      }
 
       // a solo challenge is checked by its rules, Traffic Run from the picks kept on the server, the chases by replaying the record
       let won = false;
