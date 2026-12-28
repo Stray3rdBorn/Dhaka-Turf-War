@@ -11,7 +11,7 @@ import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
 import Gang from "./Gang";
 import Leaderboard from "./Leaderboard";
-import Settings, { GearButton } from "./Settings";
+import Settings, { GearButton } from "./SettingsPanel";
 import HowToPlay from "./HowToPlay";
 import { useT } from "./i18n";
 import { getSettings, setSettings } from "./settings";
