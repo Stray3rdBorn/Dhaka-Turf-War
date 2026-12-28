@@ -1,8 +1,8 @@
-// the alert strip shown on any screen when an enemy duel is waiting on one of your team's blocks
+// the alert strip shown on any screen when an enemy raid is waiting on one of your team's blocks
 
 // words, area names and sound
 import { useEffect } from "react";
-import { span, useT } from "./i18n";
+import { useT } from "./i18n";
 import { buzz, sfx } from "./audio";
 // the duel alert shape
 import type { DuelAlert } from "../shared/mapState";
@@ -26,8 +26,8 @@ export default function RaidBanner({ duel, now, onDefend }: Props) {
     sfx("alert");
     buzz([200, 100, 200]);
   }, [duel.id]);
-  // minutes left before the attack lands
-  const left = Math.max(1, Math.ceil((duel.expires - now) / 60_000));
+  // seconds left before the raid lands unopposed
+  const left = Math.max(1, Math.ceil((duel.expires - now) / 1000));
   return (
     // sticks to the top above everything except the running game
     <div
@@ -41,8 +41,8 @@ export default function RaidBanner({ duel, now, onDefend }: Props) {
         </span>
         {t("raidBody", {
           a: nameOf(duel.team),
-          n: duel.score,
-          t: span(left * 60_000),
+          by: duel.by,
+          t: t("secs", { n: left }),
         })}
       </p>
       {/* the way to answer */}

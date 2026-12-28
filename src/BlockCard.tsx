@@ -14,6 +14,7 @@ import {
   DUEL_GAIN,
   FULL_MS,
   REDUCED,
+  UNOPPOSED,
   strength,
 } from "../shared/rules";
 // splash numbers
@@ -32,9 +33,11 @@ type Props = {
   // closes the card
   onClose: () => void;
   // starts an attack of a kind
-  onAttack: (kind: "duel" | "easy" | "moderate" | "hard") => void;
-  // starts a defence of a duel
-  onDefend: (duelId: number) => void;
+  onAttack: (kind: "easy" | "moderate" | "hard") => void;
+  // starts a live raid
+  onRaid: () => void;
+  // accepts a raid call
+  onDefend: (fightId: number) => void;
 };
 
 // time spans in the saved language
@@ -48,6 +51,7 @@ export default function BlockCard({
   war,
   onClose,
   onAttack,
+  onRaid,
   onDefend,
 }: Props) {
   // texts and names in the saved language
@@ -145,8 +149,10 @@ export default function BlockCard({
           <p>
             {t("duelAttack", {
               a: nameOf(duel.team),
-              n: duel.score,
-              t: mins(duel.expires - now),
+              by: duel.by,
+              t: t("secs", {
+                n: Math.max(1, Math.ceil((duel.expires - now) / 1000)),
+              }),
             })}
           </p>
           {canDefend && (
@@ -155,7 +161,7 @@ export default function BlockCard({
               onClick={() => onDefend(duel.id)}
               className="btn mt-2 rounded-lg px-3 py-1 font-title text-sm font-semibold tracking-wider"
             >
-              {t("defendBeat", { n: duel.score })}
+              {t("defendBeat")}
             </button>
           )}
         </div>
@@ -199,13 +205,16 @@ export default function BlockCard({
           </button>
           <button
             type="button"
-            onClick={() => onAttack("duel")}
+            onClick={onRaid}
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
               {t("duel")}
             </span>
-            {t("ifUndefended", { n: gain(DUEL_GAIN) })}
+            {t("fightGain", {
+              w: gain(DUEL_GAIN),
+              u: gain(DUEL_GAIN * UNOPPOSED),
+            })}
           </button>
         </div>
       )}
