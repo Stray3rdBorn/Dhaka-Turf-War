@@ -11,7 +11,7 @@ import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
 import Gang from "./Gang";
 import Leaderboard from "./Leaderboard";
-import SettingsPanel, { GearButton } from "./SettingsPanel";
+import Settings, { GearButton } from "./Settings";
 import HowToPlay from "./HowToPlay";
 import { useT } from "./i18n";
 import { getSettings, setSettings } from "./settings";
@@ -19,10 +19,11 @@ import { setAmbience, setMusic } from "./audio";
 // menu and game screens
 import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
-import DuelGame from "./DuelGame";
+import FightGame from "./FightGame";
+import ReplayView from "./ReplayView";
 import SoloGame from "./SoloGame";
 // player data shape and server helpers
-import type { ChallengeRequest, Me } from "../shared/api";
+import type { ChallengeRequest, FightRequest, Me } from "../shared/api";
 import { call } from "./api";
 import { BULLET_MAX, isWar } from "../shared/rules";
 
@@ -66,6 +67,13 @@ export default function App() {
   const { t, feed, lang } = useT();
   // the running round, null when none
   const [game, setGame] = useState<ChallengeRequest | null>(null);
+  // the running live fight, null when none
+  const [fight, setFight] = useState<FightRequest | null>(null);
+  // a replay link like /?r=ID opens the replay page
+  const [replayId, setReplayId] = useState<string | null>(() => {
+    const id = new URLSearchParams(window.location.search).get("r");
+    return id && /^[a-z0-9]{8}$/.test(id) ? id : null;
+  });
   // the current time, ticks every 30 seconds for the bullet timer
   const [now, setNow] = useState(Date.now());
   // zoom level applies only to the map content
@@ -138,6 +146,7 @@ export default function App() {
   // closing a round refreshes the map and the player so the paint moves
   const closeGame = () => {
     setGame(null);
+    setFight(null);
     loadMap();
     loadMe();
   };
@@ -159,10 +168,8 @@ export default function App() {
   }, [lang]);
   // the music follows the screen: menu, map, duel
   useEffect(() => {
-    setMusic(
-      game?.kind === "duel" ? "duel" : screen === "menu" ? "menu" : "map",
-    );
-  }, [screen, game?.kind]);
+    setMusic(fight ? "duel" : screen === "menu" ? "menu" : "map");
+  }, [screen, !!fight]);
   // the weather sound follows the sky: rain, drizzle, wind or crickets at night
   useEffect(() => {
     const w = server.weather;
@@ -341,8 +348,8 @@ export default function App() {
         approximate.
       </footer>
       {/* the player dashboard */}
-      {settingsOpen && !game && (
-        <SettingsPanel
+      {settingsOpen && !game && !fight && (
+        <Settings
           onClose={() => setSettingsOpen(false)}
           onHelp={() => {
             setSettingsOpen(false);
@@ -350,7 +357,7 @@ export default function App() {
           }}
         />
       )}
-      {help && !game && (
+      {help && !game && !fight && (
         <HowToPlay
           onClose={() => {
             setHelp(false);
@@ -358,11 +365,11 @@ export default function App() {
           }}
         />
       )}
-      {dashboard && !game && (
+      {dashboard && !game && !fight && !fight && (
         <Dashboard me={me} onMe={setMe} onClose={() => setDashboard(false)} />
       )}
       {/* the gang page, also opened by an invite link */}
-      {(gangPage || invite) && !game && (
+      {(gangPage || invite) && !game && !fight && (
         <Gang
           invite={invite}
           onClose={() => {
@@ -374,14 +381,18 @@ export default function App() {
       {/* the weekly leaderboards */}
       {board && !game && <Leaderboard onClose={() => setBoard(false)} />}
       {/* the practice list */}
-      {practice && !game && (
+      {practice && !game && !fight && (
         <PlayMenu
           onPlay={(kind) => setGame({ kind })}
+          onArena={() => {
+            setPractice(false);
+            setFight({ mode: "arena" });
+          }}
           onClose={() => setPractice(false)}
         />
       )}
       {/* the card for the tapped block */}
-      {screen === "map" && state && selected && !game && (
+      {screen === "map" && state && selected && !game && !fight && (
         <BlockCard
           id={selected}
           state={state}
@@ -389,26 +400,32 @@ export default function App() {
           war={isWar(now)}
           onClose={() => setSelected(null)}
           onAttack={(kind) => setGame({ kind, block: selected })}
-          onDefend={(duelId) => setGame({ kind: "duel", defend: duelId })}
+          onRaid={() => setFight({ mode: "raid", block: selected })}
+          onDefend={(fightId) => setFight({ mode: "defend", fight: fightId })}
         />
       )}
       {/* the raid alert shows on the menu and the map */}
-      {raid && !game && (
+      {raid && !game && !fight && (
         <RaidBanner
           duel={raid}
           now={now}
-          onDefend={() => setGame({ kind: "duel", defend: raid.id })}
+          onDefend={() => setFight({ mode: "defend", fight: raid.id })}
         />
       )}
       {/* the running round sits on top of everything */}
-      {game?.kind === "duel" && (
-        <DuelGame req={game} onClose={closeGame} onDone={() => {}} />
+      {fight && <FightGame req={fight} onClose={closeGame} />}
+      {replayId && !fight && (
+        <ReplayView
+          id={replayId}
+          onClose={() => {
+            setReplayId(null);
+            window.history.replaceState(null, "", "/");
+          }}
+        />
       )}
-      {game && game.kind !== "duel" && (
+      {game && (
         <SoloGame
-          req={
-            game as ChallengeRequest & { kind: "easy" | "moderate" | "hard" }
-          }
+          req={game}
           onClose={closeGame}
           onDone={() => {}}
           home={me?.home ?? null}
