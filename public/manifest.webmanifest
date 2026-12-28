@@ -1,6 +1,6 @@
 {
-  "name": "Dhaka Turf War",
-  "short_name": "Turf War",
+  "name": "Genjam",
+  "short_name": "Genjam",
   "description": "Claim your Dhaka neighbourhood. No sign up, play in your browser.",
   "start_url": "/",
   "scope": "/",
