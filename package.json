@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
+    "check:tests": "tsc --noEmit -p tests/tsconfig.json",
     "types": "wrangler types",
     "build": "tsc --noEmit && vite build",
     "preview": "npm run build && vite preview",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.72.2",
     "@tailwindcss/vite": "4.3.5",
+    "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
