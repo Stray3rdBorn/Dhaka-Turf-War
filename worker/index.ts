@@ -32,8 +32,8 @@ const DAY = 86_400_000;
 const DHAKA_OFFSET = 6 * 3_600_000;
 // the first day of the first season, counted in whole days since 1970 (21 December 2026, Dhaka time)
 const SEASON_START = Math.floor(Date.UTC(2026, 11, 21) / DAY);
-// each season lasts seven days
-const SEASON_DAYS = 7;
+// each season lasts five days, making the six-season loop 30 days
+const SEASON_DAYS = 5;
 
 // weather choices for each season in order, a name listed twice is twice as likely
 const WEATHER_BY_SEASON: Weather[][] = [
