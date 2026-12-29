@@ -105,9 +105,9 @@ const EN = {
   costs: "Costs 1 bullet.",
   weaker: " Weaker hit, you hit this block recently.",
   warNote: " War hours, hits are 1.5x stronger.",
-  traffic: "Departure",
-  watchman: "Watchmen",
-  getaway: "Breakout",
+  departure: "Departure",
+  watchmen: "Watchmen",
+  breakout: "Breakout",
   helpEasy:
     "Get the rickshaw across town before the clock runs out. At every junction tap the next one to drive to. Green lights are fast, amber is slow, and a red light makes you wait. The lights follow a cycle, so learn it.",
   helpModerate:
@@ -401,9 +401,9 @@ const BN: Record<Key, string> = {
   costs: "1টি গুলি খরচ হয়।",
   weaker: " দুর্বল আঘাত, আপনি সম্প্রতি এই ব্লকে আঘাত করেছেন।",
   warNote: " যুদ্ধের সময়, আঘাত 1.5 গুণ শক্তিশালী।",
-  traffic: "দ্য ডিপার্চার",
-  watchman: "ওয়াচম্যান রান",
-  getaway: "গেটঅ্যাওয়ে রান",
+  departure: "দ্য ডিপার্চার",
+  watchmen: "ওয়াচম্যান রান",
+  breakout: "গেটঅ্যাওয়ে রান",
   helpEasy:
     "ঘড়ি শেষ হওয়ার আগে রিকশা নিয়ে শহর পার হোন। প্রতিটি মোড়ে পরের মোড়ে ট্যাপ করুন। সবুজ বাতিতে দ্রুত, হলুদে ধীর, লালে অপেক্ষা। বাতিগুলো একটি চক্রে চলে, চক্রটি শিখে নিন।",
   helpModerate:

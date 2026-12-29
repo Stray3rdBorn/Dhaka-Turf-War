@@ -82,9 +82,9 @@ export default function Dashboard({ onClose, onMe, me }: Props) {
   }, []);
   // solo difficulty rows
   const solo = [
-    ["easy", t("traffic")],
-    ["moderate", t("watchman")],
-    ["hard", t("getaway")],
+    ["easy", t("departure")],
+    ["moderate", t("watchmen")],
+    ["hard", t("breakout")],
   ] as const;
 
   return (

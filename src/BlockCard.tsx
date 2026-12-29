@@ -179,7 +179,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              {t("easy")}
+              {t("departure")}
             </span>
             +{gain(SOLO_REWARD.easy.splash)}%
           </button>
@@ -189,7 +189,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              {t("moderate")}
+              {t("watchmen")}
             </span>
             +{gain(SOLO_REWARD.moderate.splash)}%
           </button>
@@ -199,7 +199,7 @@ export default function BlockCard({
             className="btn rounded-lg px-2 py-2 text-left text-sm"
           >
             <span className="block font-title font-bold tracking-wider">
-              {t("hard")}
+              {t("breakout")}
             </span>
             +{gain(SOLO_REWARD.hard.splash)}%
           </button>
