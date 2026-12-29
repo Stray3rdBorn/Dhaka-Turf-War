@@ -15,7 +15,9 @@ import { useT } from "./i18n";
 // what the list needs
 type Props = {
   // starts a practice round
-  onPlay: (kind: "duel" | "easy" | "moderate" | "hard") => void;
+  onPlay: (kind: "easy" | "moderate" | "hard") => void;
+  // opens the arena
+  onArena: () => void;
   // closes the list
   onClose: () => void;
 };
@@ -45,7 +47,7 @@ function Choice({
 }
 
 // the list
-export default function PlayMenu({ onPlay, onClose }: Props) {
+export default function PlayMenu({ onPlay, onArena, onClose }: Props) {
   // texts in the saved language
   const { t } = useT();
   // the practice bests, stay empty for a player without a name
@@ -63,23 +65,19 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
     <Page title={t("practice")} onClose={onClose}>
       {/* the rounds */}
       <div className="flex flex-col gap-2">
+        <Choice title={t("arena")} note={t("noteArena")} onClick={onArena} />
         <Choice
-          title={t("duel")}
-          note={t("noteDuel")}
-          onClick={() => onPlay("duel")}
-        />
-        <Choice
-          title={t("traffic")}
+          title={t("departure")}
           note={t("noteEasy", { n: SOLO_REWARD.easy.splash })}
           onClick={() => onPlay("easy")}
         />
         <Choice
-          title={t("watchman")}
+          title={t("watchmen")}
           note={t("noteModerate", { n: SOLO_REWARD.moderate.splash })}
           onClick={() => onPlay("moderate")}
         />
         <Choice
-          title={t("getaway")}
+          title={t("breakout")}
           note={t("noteHard", { n: SOLO_REWARD.hard.splash })}
           onClick={() => onPlay("hard")}
         />
@@ -87,10 +85,9 @@ export default function PlayMenu({ onPlay, onClose }: Props) {
       {/* personal bests from practice */}
       {best && (
         <div className="mt-3 border-t border-er-brown pt-2 text-sm">
-          <p>{t("pbLine", { k: t("pbDuel"), n: best.duelBest })}</p>
-          <p>{t("pbLine", { k: t("traffic"), n: soloBest("easy") })}</p>
-          <p>{t("pbLine", { k: t("watchman"), n: soloBest("moderate") })}</p>
-          <p>{t("pbLine", { k: t("getaway"), n: soloBest("hard") })}</p>
+          <p>{t("pbLine", { k: t("departure"), n: soloBest("easy") })}</p>
+          <p>{t("pbLine", { k: t("watchmen"), n: soloBest("moderate") })}</p>
+          <p>{t("pbLine", { k: t("breakout"), n: soloBest("hard") })}</p>
         </div>
       )}
       {/* honest note */}

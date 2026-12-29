@@ -11,7 +11,7 @@ import RaidBanner from "./RaidBanner";
 import Dashboard from "./Dashboard";
 import Gang from "./Gang";
 import Leaderboard from "./Leaderboard";
-import SettingsPanel, { GearButton } from "./SettingsPanel";
+import Settings, { GearButton } from "./SettingsPanel";
 import HowToPlay from "./HowToPlay";
 import { useT } from "./i18n";
 import { getSettings, setSettings } from "./settings";
@@ -19,10 +19,11 @@ import { setAmbience, setMusic } from "./audio";
 // menu and game screens
 import MainMenu from "./MainMenu";
 import PlayMenu from "./PlayMenu";
-import DuelGame from "./DuelGame";
+import FightGame from "./FightGame";
+import ReplayView from "./ReplayView";
 import SoloGame from "./SoloGame";
 // player data shape and server helpers
-import type { ChallengeRequest, Me } from "../shared/api";
+import type { ChallengeRequest, FightRequest, Me } from "../shared/api";
 import { call } from "./api";
 import { BULLET_MAX, isWar } from "../shared/rules";
 
@@ -34,6 +35,7 @@ import { useSky } from "./useSky";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
+const WEEK_ANNOUNCEMENT_KEY = "dtw-week-announcement";
 
 // the whole screen
 export default function App() {
@@ -49,6 +51,18 @@ export default function App() {
   const [screen, setScreen] = useState<"menu" | "map">("menu");
   // the practice list
   const [practice, setPractice] = useState(false);
+  // whether the map's feed panel is open
+  const [feedOpen, setFeedOpen] = useState(false);
+  // the weekly reset announcement, dismissed per reset
+  const [weekAnnouncement, setWeekAnnouncement] = useState<number | null>(null);
+  const [dismissedWeek, setDismissedWeek] = useState<number | null>(() => {
+    try {
+      const saved = Number(localStorage.getItem(WEEK_ANNOUNCEMENT_KEY));
+      return Number.isFinite(saved) && saved > 0 ? saved : null;
+    } catch {
+      return null;
+    }
+  });
   // the dashboard window
   const [dashboard, setDashboard] = useState(false);
   // the gang page and the leaderboard page
@@ -66,6 +80,13 @@ export default function App() {
   const { t, feed, lang } = useT();
   // the running round, null when none
   const [game, setGame] = useState<ChallengeRequest | null>(null);
+  // the running live fight, null when none
+  const [fight, setFight] = useState<FightRequest | null>(null);
+  // a replay link like /?r=ID opens the replay page
+  const [replayId, setReplayId] = useState<string | null>(() => {
+    const id = new URLSearchParams(window.location.search).get("r");
+    return id && /^[a-z0-9]{8}$/.test(id) ? id : null;
+  });
   // the current time, ticks every 30 seconds for the bullet timer
   const [now, setNow] = useState(Date.now());
   // zoom level applies only to the map content
@@ -130,6 +151,23 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const announcement = state?.feed.find((line) => line.text === "week");
+    if (announcement && announcement.at !== dismissedWeek)
+      setWeekAnnouncement(announcement.at);
+  }, [state, dismissedWeek]);
+
+  const dismissWeekAnnouncement = () => {
+    if (weekAnnouncement === null) return;
+    setDismissedWeek(weekAnnouncement);
+    setWeekAnnouncement(null);
+    try {
+      localStorage.setItem(WEEK_ANNOUNCEMENT_KEY, String(weekAnnouncement));
+    } catch {
+      // the announcement stays dismissed until this page is closed
+    }
+  };
+
   // a bullet timer that ran out means a fresh look at the player
   useEffect(() => {
     if (me?.nextBullet && me.nextBullet <= now) loadMe();
@@ -138,6 +176,7 @@ export default function App() {
   // closing a round refreshes the map and the player so the paint moves
   const closeGame = () => {
     setGame(null);
+    setFight(null);
     loadMap();
     loadMe();
   };
@@ -159,10 +198,8 @@ export default function App() {
   }, [lang]);
   // the music follows the screen: menu, map, duel
   useEffect(() => {
-    setMusic(
-      game?.kind === "duel" ? "duel" : screen === "menu" ? "menu" : "map",
-    );
-  }, [screen, game?.kind]);
+    setMusic(fight ? "duel" : screen === "menu" ? "menu" : "map");
+  }, [screen, !!fight]);
   // the weather sound follows the sky: rain, drizzle, wind or crickets at night
   useEffect(() => {
     const w = server.weather;
@@ -258,79 +295,116 @@ export default function App() {
               </div>
             </div>
           </header>
-          {/* the latest takeover */}
-          {state?.feed[0] && (
-            <p className="relative z-10 border-b border-er-brown bg-er-dark px-4 py-1 text-center text-xs">
-              {feed(state.feed[0].text)}
-            </p>
-          )}
-          {/* only the map viewport scrolls and zooms */}
-          <div className="relative z-10 min-h-0 flex-1">
-            <div
-              ref={scroller}
-              className="h-full overflow-auto [touch-action:pan-x_pan-y]"
-            >
-              {failed && (
-                <p className="panel m-8 rounded-xl p-4 text-center">
-                  {t("mapFail")}
-                </p>
-              )}
-              {!failed && !state && (
-                <p className="mt-8 text-center">{t("loadingStreets")}</p>
-              )}
-              {/* the larger minimum keeps area names readable at normal zoom */}
-              {state && (
-                <div
-                  className="mx-auto"
-                  style={{
-                    width: `${zoom * 100}%`,
-                    minWidth: `${640 * zoom}px`,
-                  }}
+          {/* map and feed sit beside each other like a video and chat */}
+          <div className="relative z-10 flex min-h-0 flex-1">
+            <div className="relative min-w-0 flex-1">
+              <div
+                ref={scroller}
+                className="h-full overflow-auto [touch-action:pan-x_pan-y]"
+              >
+                {failed && (
+                  <p className="panel m-8 rounded-xl p-4 text-center">
+                    {t("mapFail")}
+                  </p>
+                )}
+                {!failed && !state && (
+                  <p className="mt-8 text-center">{t("loadingStreets")}</p>
+                )}
+                {/* the larger minimum keeps area names readable at normal zoom */}
+                {state && (
+                  <div
+                    className="mx-auto"
+                    style={{
+                      width: `${zoom * 100}%`,
+                      minWidth: `${640 * zoom}px`,
+                    }}
+                  >
+                    <TurfMap
+                      state={state}
+                      selected={selected}
+                      onSelect={setSelected}
+                    />
+                  </div>
+                )}
+              </div>
+              <div
+                role="group"
+                aria-label={t("zoomGroup")}
+                className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
+              >
+                <button
+                  type="button"
+                  aria-label={t("zoomOut")}
+                  title={t("zoomOut")}
+                  disabled={zoom <= MIN_ZOOM}
+                  onClick={() => adjustZoom(-0.1)}
+                  className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
                 >
-                  <TurfMap
-                    state={state}
-                    selected={selected}
-                    onSelect={setSelected}
-                  />
+                  -
+                </button>
+                <span className="min-w-12 text-center text-xs">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("zoomIn")}
+                  title={t("zoomIn")}
+                  disabled={zoom >= MAX_ZOOM}
+                  onClick={() => adjustZoom(0.1)}
+                  className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(0.5)}
+                  className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+                >
+                  {t("zoomReset")}
+                </button>
+                <button
+                  type="button"
+                  aria-label={feedOpen ? t("feedHide") : t("feedShow")}
+                  aria-expanded={feedOpen}
+                  onClick={() => setFeedOpen((open) => !open)}
+                  className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+                >
+                  {feedOpen ? t("feedHide") : t("feedShow")}
+                </button>
+              </div>
+            </div>
+            {feedOpen && (
+              <aside
+                aria-label={t("feedTitle")}
+                className="panel flex w-72 max-w-[42vw] shrink-0 flex-col border-l border-er-brown text-ink"
+              >
+                <div className="flex items-center justify-between border-b border-er-brown px-3 py-2">
+                  <h2 className="font-title text-sm font-bold tracking-wider">
+                    {t("feedTitle")}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setFeedOpen(false)}
+                    className="btn rounded-lg px-2 py-1 text-xs font-semibold"
+                  >
+                    {t("close")}
+                  </button>
                 </div>
-              )}
-            </div>
-            <div
-              role="group"
-              aria-label={t("zoomGroup")}
-              className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
-            >
-              <button
-                type="button"
-                aria-label={t("zoomOut")}
-                title={t("zoomOut")}
-                disabled={zoom <= MIN_ZOOM}
-                onClick={() => adjustZoom(-0.1)}
-                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-              >
-                -
-              </button>
-              <span className="min-w-12 text-center text-xs">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                aria-label={t("zoomIn")}
-                title={t("zoomIn")}
-                disabled={zoom >= MAX_ZOOM}
-                onClick={() => adjustZoom(0.1)}
-                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(0.5)}
-                className="btn h-10 rounded-lg px-2 text-xs font-semibold"
-              >
-                {t("zoomReset")}
-              </button>
-            </div>
+                <ol className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
+                  {state?.feed.map((line, index) => (
+                    <li
+                      key={`${line.at}-${index}`}
+                      className="border-b border-er-brown/60 pb-2"
+                    >
+                      {feed(line.text)}
+                    </li>
+                  ))}
+                  {state && state.feed.length === 0 && (
+                    <li className="text-er-amber">{t("feedEmpty")}</li>
+                  )}
+                </ol>
+              </aside>
+            )}
           </div>
         </>
       )}
@@ -341,8 +415,8 @@ export default function App() {
         approximate.
       </footer>
       {/* the player dashboard */}
-      {settingsOpen && !game && (
-        <SettingsPanel
+      {settingsOpen && !game && !fight && (
+        <Settings
           onClose={() => setSettingsOpen(false)}
           onHelp={() => {
             setSettingsOpen(false);
@@ -350,7 +424,7 @@ export default function App() {
           }}
         />
       )}
-      {help && !game && (
+      {help && !game && !fight && (
         <HowToPlay
           onClose={() => {
             setHelp(false);
@@ -358,11 +432,11 @@ export default function App() {
           }}
         />
       )}
-      {dashboard && !game && (
+      {dashboard && !game && !fight && !fight && (
         <Dashboard me={me} onMe={setMe} onClose={() => setDashboard(false)} />
       )}
       {/* the gang page, also opened by an invite link */}
-      {(gangPage || invite) && !game && (
+      {(gangPage || invite) && !game && !fight && (
         <Gang
           invite={invite}
           onClose={() => {
@@ -374,14 +448,18 @@ export default function App() {
       {/* the weekly leaderboards */}
       {board && !game && <Leaderboard onClose={() => setBoard(false)} />}
       {/* the practice list */}
-      {practice && !game && (
+      {practice && !game && !fight && (
         <PlayMenu
           onPlay={(kind) => setGame({ kind })}
+          onArena={() => {
+            setPractice(false);
+            setFight({ mode: "arena" });
+          }}
           onClose={() => setPractice(false)}
         />
       )}
       {/* the card for the tapped block */}
-      {screen === "map" && state && selected && !game && (
+      {screen === "map" && state && selected && !game && !fight && (
         <BlockCard
           id={selected}
           state={state}
@@ -389,31 +467,66 @@ export default function App() {
           war={isWar(now)}
           onClose={() => setSelected(null)}
           onAttack={(kind) => setGame({ kind, block: selected })}
-          onDefend={(duelId) => setGame({ kind: "duel", defend: duelId })}
+          onRaid={() => setFight({ mode: "raid", block: selected })}
+          onDefend={(fightId) => setFight({ mode: "defend", fight: fightId })}
         />
       )}
       {/* the raid alert shows on the menu and the map */}
-      {raid && !game && (
+      {raid && !game && !fight && (
         <RaidBanner
           duel={raid}
           now={now}
-          onDefend={() => setGame({ kind: "duel", defend: raid.id })}
+          onDefend={() => setFight({ mode: "defend", fight: raid.id })}
         />
       )}
       {/* the running round sits on top of everything */}
-      {game?.kind === "duel" && (
-        <DuelGame req={game} onClose={closeGame} onDone={() => {}} />
+      {fight && <FightGame req={fight} onClose={closeGame} />}
+      {replayId && !fight && (
+        <ReplayView
+          id={replayId}
+          onClose={() => {
+            setReplayId(null);
+            window.history.replaceState(null, "", "/");
+          }}
+        />
       )}
-      {game && game.kind !== "duel" && (
+      {game && (
         <SoloGame
-          req={
-            game as ChallengeRequest & { kind: "easy" | "moderate" | "hard" }
-          }
+          req={game}
           onClose={closeGame}
           onDone={() => {}}
           home={me?.home ?? null}
         />
       )}
+      {screen === "map" &&
+        weekAnnouncement !== null &&
+        !game &&
+        !fight &&
+        !replayId && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="week-announcement-title"
+            className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4"
+          >
+            <div className="panel w-full max-w-md rounded-xl p-5 text-center">
+              <h2
+                id="week-announcement-title"
+                className="font-title text-xl font-bold tracking-wider"
+              >
+                {t("weekAnnouncementTitle")}
+              </h2>
+              <p className="mt-3">{feed("week")}</p>
+              <button
+                type="button"
+                onClick={dismissWeekAnnouncement}
+                className="btn mt-4 rounded-lg px-4 py-2 font-title text-sm font-semibold tracking-wider"
+              >
+                {t("close")}
+              </button>
+            </div>
+          </div>
+        )}
     </main>
   );
 }

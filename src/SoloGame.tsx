@@ -34,9 +34,9 @@ type Solo = "easy" | "moderate" | "hard";
 
 // text keys for the names and the instruction lines
 const TITLE: Record<Solo, Key> = {
-  easy: "traffic",
-  moderate: "watchman",
-  hard: "getaway",
+  easy: "departure",
+  moderate: "watchmen",
+  hard: "breakout",
 };
 const HELP: Record<Solo, Key> = {
   easy: "helpEasy",

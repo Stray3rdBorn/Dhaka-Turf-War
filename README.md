@@ -8,7 +8,7 @@ This is a half way progress readme. The game is not launched yet. Public launch 
 
 **The map.** Ten Dhaka areas drawn as flat raised 2.5D blocks, real positions and neighbours. A generator script builds the map from thana data. Every pair of neighbours has two bars, one per direction. Tapping a block shows exact numbers. Map resets weekly.
 
-**The sky.** Background follows Dhaka time, seven moods from foggy morning to dark midnight. Seven day seasons. Weather is random within the season, same for everyone, never affects scores. Rain falls faster now and the streaks are shorter.
+**The sky.** Background follows Dhaka time, seven moods from foggy morning to dark midnight. Five-day seasons with a 30-day cycle. Weather is random within the season, same for everyone, never affects scores. Rain falls faster now and the streaks are shorter.
 
 **The core loop.** Pick a home area, look at the live map, attack a neighbour or defend your own, win a challenge, paint moves, leaderboards update, fill the bar and the area changes colour. (Core loop will change)
 

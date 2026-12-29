@@ -16,7 +16,7 @@ export const WEATHERS = [
 // one weather name, taken from the list above
 export type Weather = (typeof WEATHERS)[number];
 
-// the six seasons in the order they repeat, each one lasts seven days
+// the six seasons in the order they repeat, each one lasts five days
 export const SEASONS = [
   "Grishma",
   "Borsha",

@@ -10,6 +10,7 @@ import type { Profile } from "../shared/profile";
 import { call } from "./api";
 // the shared wide window
 import Page from "./Page";
+import LookEditor from "./LookEditor";
 // words and names
 import { useT } from "./i18n";
 // the player shape
@@ -81,9 +82,9 @@ export default function Dashboard({ onClose, onMe, me }: Props) {
   }, []);
   // solo difficulty rows
   const solo = [
-    ["easy", t("traffic")],
-    ["moderate", t("watchman")],
-    ["hard", t("getaway")],
+    ["easy", t("departure")],
+    ["moderate", t("watchmen")],
+    ["hard", t("breakout")],
   ] as const;
 
   return (
@@ -163,6 +164,18 @@ export default function Dashboard({ onClose, onMe, me }: Props) {
               <Row label={t("avgDuel")} value={p.duel.average} />
               <Row label={t("bestDuel")} value={p.duel.best} />
             </Section>
+            <Section title={t("secFighter")}>
+              <Row label={t("streakNow")} value={p.fighter.streak} />
+              <Row label={t("streakBest")} value={p.fighter.best} />
+              <Row
+                label={t("fightsWL")}
+                value={`${p.fighter.wins} / ${p.fighter.losses}`}
+              />
+              <p className="mt-2 font-title text-sm font-bold tracking-wider">
+                {t("yourFighter")}
+              </p>
+              <LookEditor />
+            </Section>
             <Section title={t("secSolo")}>
               {solo.map(([k, label]) => (
                 <Row
@@ -191,7 +204,6 @@ export default function Dashboard({ onClose, onMe, me }: Props) {
               ))}
             </Section>
             <Section title={t("secPractice")}>
-              <Row label={t("duelHighest")} value={p.practice.duelBest} />
               {solo.map(([k, label]) => (
                 <Row
                   key={k}

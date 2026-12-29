@@ -67,7 +67,7 @@ The background follows Dhaka time and shifts a little every hour.
 | 8 PM to 12 AM | Night                   |
 | 12 to 5 AM    | Dark midnight           |
 
-- Each season lasts seven days and changes at the weekly reset: summer, monsoon, early autumn, late autumn, winter, spring.
+- Each season lasts five days, making a 30-day loop: summer, monsoon, early autumn, late autumn, winter, spring.
 - Weather is random within the season, the same for everyone, and never affects scores.
 - Sound has effects, ambience matching the sky, and three music tracks: menu, map and duel.
 - Music starts after the first tap because browsers block it before that.

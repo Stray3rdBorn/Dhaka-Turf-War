@@ -5,23 +5,45 @@ import { DurableObject } from "cloudflare:workers";
 // area names for the news feed
 import { AREA_LIST } from "../shared/mapGraph";
 // what the browser is told about a player or a challenge
-import type { Challenge, Me } from "../shared/api";
+import type {
+  ArenaState,
+  Challenge,
+  FightEnd,
+  FightState,
+  FighterInfo,
+  Me,
+  ReplayData,
+} from "../shared/api";
+// fight rules and looks
+import { twistOf } from "../shared/fight";
+import {
+  DEFAULT_LOOK,
+  STYLE_UNLOCK,
+  isColour,
+  unlockedStyles,
+} from "../shared/look";
+// the seat the match room needs
+import type { Seat } from "./Match";
 // the shape of the map
 import type { BlockState, MapState } from "../shared/mapState";
 // the numbers behind takeovers
 import {
   BULLET_MAX,
   BULLET_MS,
+  CALL_MS,
   COOLDOWN_MS,
   DEFEND_LOSS,
   DEFEND_POINTS,
   DUEL_GAIN,
-  DUEL_WINDOW_MS,
+  FIGHT_POINTS,
   FLOOR,
   FULL_MS,
+  LIVE_GRACE_MS,
   LOCKOUT_MS,
   REDUCED,
   SHIELD_MS,
+  UNOPPOSED,
+  UNOPPOSED_POINTS,
   WEEK_MS,
   isWar,
   strength,
@@ -40,6 +62,28 @@ import {
 } from "../shared/gang";
 // the profile shape
 import type { AreaStat, Profile, Record3, SoloStat } from "../shared/profile";
+
+// what a log or run line is called, the solo kinds and the live fight
+type Label = Kind | "duel";
+
+// a fight row as it sits in the database
+type FightRow = {
+  id: number;
+  match: string;
+  mode: "raid" | "arena";
+  area: string | null;
+  a: string;
+  b: string | null;
+  team: string | null;
+  gain: number;
+  created: number;
+  accepted: number;
+  state: string;
+  twist: string;
+  splash: number;
+  flip: number;
+  points: number;
+};
 
 // a challenge as it sits in the database
 export type StoredChallenge = {
@@ -91,9 +135,25 @@ export class World extends DurableObject<Env> {
       sql.exec(
         `CREATE TABLE IF NOT EXISTS hits (player TEXT NOT NULL, area TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player, area))`,
       );
-      // duels: attacks waiting for a defender
+      // fights: raids waiting for a defender, live fights and finished ones, the match id is the secret name of the room
       sql.exec(
-        `CREATE TABLE IF NOT EXISTS duels (id INTEGER PRIMARY KEY AUTOINCREMENT, area TEXT NOT NULL, attacker TEXT NOT NULL, team TEXT NOT NULL, score INTEGER NOT NULL, gain REAL NOT NULL, created INTEGER NOT NULL, state TEXT NOT NULL, defender TEXT, defend_at INTEGER)`,
+        `CREATE TABLE IF NOT EXISTS fights (id INTEGER PRIMARY KEY AUTOINCREMENT, match TEXT NOT NULL UNIQUE, mode TEXT NOT NULL, area TEXT, a TEXT NOT NULL, b TEXT, team TEXT, gain REAL NOT NULL DEFAULT 0, created INTEGER NOT NULL, accepted INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, twist TEXT NOT NULL DEFAULT 'standard', splash REAL NOT NULL DEFAULT 0, flip INTEGER NOT NULL DEFAULT 0, points INTEGER NOT NULL DEFAULT 0)`,
+      );
+      // fighters: the look and the win streak of a player
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS fighters (player TEXT PRIMARY KEY, body TEXT NOT NULL DEFAULT '${DEFAULT_LOOK.body}', band TEXT NOT NULL DEFAULT '${DEFAULT_LOOK.band}', style INTEGER NOT NULL DEFAULT 0, streak INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, last_foe TEXT)`,
+      );
+      // h2h: the score between two players, the smaller id comes first
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS h2h (a TEXT NOT NULL, b TEXT NOT NULL, wa INTEGER NOT NULL DEFAULT 0, wb INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b))`,
+      );
+      // queue: players waiting in the arena
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS queue (player TEXT PRIMARY KEY, since INTEGER NOT NULL, match TEXT)`,
+      );
+      // replays: every fight as a short list of button changes
+      sql.exec(
+        `CREATE TABLE IF NOT EXISTS replays (id TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL)`,
       );
       // lockouts: a player who lost a duel on a block cannot hit it until the time runs out
       sql.exec(
@@ -137,6 +197,15 @@ export class World extends DurableObject<Env> {
         } catch {
           // the column is already there
         }
+      }
+      // the shooting duel is gone, its table and its practice bests go with it
+      if (
+        !sql.exec(`SELECT 1 FROM meta WHERE key = 'fight8'`).toArray().length
+      ) {
+        sql.exec("DROP TABLE IF EXISTS duels");
+        sql.exec(`DELETE FROM log WHERE role = 'practice' AND kind = 'duel'`);
+        sql.exec(`DELETE FROM challenges WHERE kind = 'duel'`);
+        sql.exec(`INSERT INTO meta (key, value) VALUES ('fight8', '1')`);
       }
       // the old solo games are gone, their practice bests are wiped once
       if (
@@ -348,28 +417,42 @@ export class World extends DurableObject<Env> {
     return { gain: r2(take), flipped: false };
   }
 
-  // duels nobody answered land on the block
+  // raids nobody answered land on the block with a smaller push
   private resolveExpired(now: number): void {
-    // pending duels past their window, and defences that were started but never finished
+    // raids past their call window, and live fights that never reported back
     const rows = this.sql
-      .exec<{
-        id: number;
-        area: string;
-        team: string;
-        gain: number;
-      }>(`SELECT id, area, team, gain FROM duels WHERE created < ? AND (state = 'pending' OR (state = 'defending' AND defend_at < ?))`, now - DUEL_WINDOW_MS, now - 180_000)
+      .exec<FightRow>(
+        `SELECT * FROM fights WHERE mode = 'raid' AND ((state = 'calling' AND created < ?) OR (state = 'live' AND accepted < ?))`,
+        now - CALL_MS,
+        now - LIVE_GRACE_MS,
+      )
       .toArray();
-    // each one lands
-    for (const d of rows) {
-      const landed = this.push(d.area, d.team, d.gain, now);
-      this.sql.exec(`UPDATE duels SET state = 'landed' WHERE id = ?`, d.id);
-      // the attacker's log line becomes a win with the real push
-      this.sql.exec(
-        `UPDATE log SET result = 'won', splash = ? WHERE duel = ? AND role = 'attack'`,
-        landed.gain,
-        d.id,
-      );
-    }
+    for (const f of rows) this.landUnopposed(f, now);
+  }
+
+  // a raid lands without a fight
+  private landUnopposed(f: FightRow, now: number): void {
+    // half the push, the attacker still gets paid a little
+    const push = this.push(
+      f.area!,
+      f.team!,
+      Math.round(f.gain * UNOPPOSED * 10) / 10,
+      now,
+    );
+    this.sql.exec(
+      `UPDATE fights SET state = 'landed', splash = ?, flip = ?, points = ? WHERE id = ?`,
+      push.gain,
+      push.flipped ? 1 : 0,
+      UNOPPOSED_POINTS,
+      f.id,
+    );
+    this.award(f.a, "duel", UNOPPOSED_POINTS);
+    this.sql.exec(
+      `UPDATE log SET result = 'won', splash = ?, points = ?, score = 0 WHERE duel = ? AND role = 'attack'`,
+      push.gain,
+      UNOPPOSED_POINTS,
+      f.id,
+    );
   }
 
   // the whole map for the browser
@@ -402,24 +485,24 @@ export class World extends DurableObject<Env> {
         owner: owners[a.id]?.owner ?? a.id,
         lockedUntil: owners[a.id]?.locked_until ?? 0,
       };
-    // duels waiting for defenders
+    // raids waiting for defenders
     const duels = this.sql
       .exec<{
         id: number;
         area: string;
         team: string;
-        score: number;
+        nick: string;
         created: number;
       }>(
-        `SELECT id, area, team, score, created FROM duels WHERE state IN ('pending', 'defending') ORDER BY id DESC LIMIT 30`,
+        `SELECT f.id, f.area, f.team, p.nickname AS nick, f.created FROM fights f JOIN players p ON p.id = f.a WHERE f.state = 'calling' ORDER BY f.id DESC LIMIT 30`,
       )
       .toArray()
       .map((d) => ({
         id: d.id,
         area: d.area,
         team: d.team,
-        score: d.score,
-        expires: d.created + DUEL_WINDOW_MS,
+        by: d.nick,
+        expires: d.created + CALL_MS,
       }));
     // the latest takeovers
     const feed = this.sql
@@ -433,12 +516,7 @@ export class World extends DurableObject<Env> {
   }
 
   // hands out a challenge ticket for practice, an attack on a block, or a defence of a duel, returns a short error code when not allowed
-  begin(
-    id: string,
-    kind: Kind,
-    block: string | null,
-    defend: number | null,
-  ): Challenge | string {
+  begin(id: string, kind: Kind, block: string | null): Challenge | string {
     // make sure the player exists
     const player = this.me(id);
     // current time
@@ -458,47 +536,16 @@ export class World extends DurableObject<Env> {
     let mult = 1;
     // the block this ticket belongs to
     let ref: string | null = null;
-    // an attack or a defence needs a team and a bullet
-    if (block || defend !== null) {
-      if (!player.team) return "claim";
-      this.resolveExpired(now);
-      if (player.bullets < 1) return "nobullets";
-    }
+    // an attack needs a team and a bullet
     if (block) {
-      // only real blocks, solo or duel
+      if (!player.team) return "claim";
+      if (player.bullets < 1) return "nobullets";
+      // only real blocks
       if (!AREA_LIST.some((a) => a.id === block)) return "bad block";
-      // the block must not already be yours, and must not be shielded
-      const b = this.blockOf(block);
-      if (b.owner === player.team) return "yours";
-      if (b.lockedUntil > now) return "shielded";
-      // a player who lost a duel here is locked out for a while
-      const ban = this.sql
-        .exec<{
-          until: number;
-        }>("SELECT until FROM lockouts WHERE player = ? AND area = ?", id, block)
-        .toArray()[0];
-      if (ban && ban.until > now) return "locked";
-      // one waiting duel per block
-      if (
-        kind === "duel" &&
-        this.sql
-          .exec(
-            `SELECT 1 FROM duels WHERE area = ? AND state IN ('pending', 'defending')`,
-            block,
-          )
-          .toArray().length
-      )
-        return "busy";
-      // cooldown on the same block
-      const last = this.sql
-        .exec<{
-          at: number;
-        }>("SELECT at FROM hits WHERE player = ? AND area = ?", id, block)
-        .toArray()[0]?.at;
-      if (last !== undefined) {
-        if (now - last < COOLDOWN_MS) return "cooldown";
-        if (now - last < FULL_MS) mult = REDUCED;
-      }
+      // the shared attack rules
+      const gate = this.attackGate(id, player, block, now);
+      if (typeof gate === "string") return gate;
+      mult = gate;
       // pay the bullet and note the hit time right away, quitting does not give it back
       this.sql.exec(
         "UPDATE players SET bullets = bullets - 1 WHERE id = ?",
@@ -512,59 +559,53 @@ export class World extends DurableObject<Env> {
       );
       ref = block;
     }
-    if (defend !== null) {
-      // the duel must be open for defence, a defence started long ago counts as abandoned
-      const d = this.sql
-        .exec<{
-          area: string;
-          team: string;
-          state: string;
-          defend_at: number | null;
-        }>("SELECT area, team, state, defend_at FROM duels WHERE id = ?", defend)
-        .toArray()[0];
-      if (
-        !d ||
-        !(
-          d.state === "pending" ||
-          (d.state === "defending" && (d.defend_at ?? 0) < now - 180_000)
-        )
-      )
-        return "nodefend";
-      // only the team that holds the block defends it
-      if (this.blockOf(d.area).owner !== player.team) return "nodefend";
-      // the first defender locks the duel
-      this.sql.exec(
-        `UPDATE duels SET state = 'defending', defender = ?, defend_at = ? WHERE id = ?`,
-        id,
-        now,
-        defend,
-      );
-      this.sql.exec(
-        "UPDATE players SET bullets = bullets - 1 WHERE id = ?",
-        id,
-      );
-      kind = "duel";
-    }
     // random ticket number and random seed, the chase games never repeat a layout for the same player within a hundred rounds
     const nonce = crypto.randomUUID();
-    const seed =
-      kind !== "duel"
-        ? this.freshSeed(id, kind)
-        : crypto.getRandomValues(new Uint32Array(1))[0];
+    const seed = this.freshSeed(id, kind);
     // store it
     this.sql.exec(
-      "INSERT INTO challenges (nonce, player, kind, seed, issued, ref, duel, mult) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO challenges (nonce, player, kind, seed, issued, ref, duel, mult) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
       nonce,
       id,
       kind,
       seed,
       now,
       ref,
-      defend,
       mult,
     );
     // send it to the player
     return { nonce, seed, kind };
+  }
+
+  // the rules every attack on a block has to pass, returns the strength factor of the cooldown or a short error code
+  private attackGate(
+    id: string,
+    player: Me,
+    block: string,
+    now: number,
+  ): number | string {
+    // the block must not already be yours, and must not be shielded
+    const b = this.blockOf(block);
+    if (b.owner === player.team) return "yours";
+    if (b.lockedUntil > now) return "shielded";
+    // a player who lost a fight here is locked out for a while
+    const ban = this.sql
+      .exec<{
+        until: number;
+      }>("SELECT until FROM lockouts WHERE player = ? AND area = ?", id, block)
+      .toArray()[0];
+    if (ban && ban.until > now) return "locked";
+    // cooldown on the same block
+    const last = this.sql
+      .exec<{
+        at: number;
+      }>("SELECT at FROM hits WHERE player = ? AND area = ?", id, block)
+      .toArray()[0]?.at;
+    if (last !== undefined) {
+      if (now - last < COOLDOWN_MS) return "cooldown";
+      if (now - last < FULL_MS) return REDUCED;
+    }
+    return 1;
   }
 
   // a new seed for a solo game that this player has not had in the last hundred rounds
@@ -639,7 +680,7 @@ export class World extends DurableObject<Env> {
   }
 
   // adds points and writes the run into the history, returns the new total
-  award(id: string, kind: Kind, points: number, battle = true): number {
+  award(id: string, kind: Label, points: number, battle = true): number {
     // history line
     this.sql.exec(
       "INSERT INTO runs (player, kind, points, at) VALUES (?, ?, ?, ?)",
@@ -665,7 +706,7 @@ export class World extends DurableObject<Env> {
   note(
     id: string,
     role: "attack" | "defend" | "practice",
-    kind: Kind,
+    kind: Label,
     area: string | null,
     score: number,
     points: number,
@@ -719,111 +760,562 @@ export class World extends DurableObject<Env> {
     return this.push(area, team, gain, Date.now());
   }
 
-  // a finished duel attack waits for defenders
-  postDuel(id: string, area: string, score: number, mult: number): void {
-    // the attacker's team
-    const team = this.me(id).team;
-    if (!team) return;
-    // the push it will make if nobody defends
-    const gain =
-      Math.round(DUEL_GAIN * mult * this.factor(team, area) * 10) / 10;
-    // store it
-    const duelId = this.sql
+  // ---------- live fights ----------
+
+  // the look and streak of a player, a player who never changed anything has the default
+  fighterInfo(id: string): FighterInfo {
+    this.sql.exec("INSERT OR IGNORE INTO fighters (player) VALUES (?)", id);
+    const r = this.sql
       .exec<{
-        id: number;
-      }>(`INSERT INTO duels (area, attacker, team, score, gain, created, state) VALUES (?, ?, ?, ?, ?, ?, 'pending') RETURNING id`, area, id, team, score, gain, Date.now())
-      .one().id;
-    // the attacker's log line waits for the result
-    this.note(id, "attack", "duel", area, score, score, 0, "pending", duelId);
+        body: string;
+        band: string;
+        style: number;
+        streak: number;
+        best: number;
+      }>("SELECT body, band, style, streak, best FROM fighters WHERE player = ?", id)
+      .one();
+    return { ...r, unlocked: unlockedStyles(r.best) };
   }
 
-  // a defender finished the round, decides the duel
-  defend(
+  // saves a new look, the style has to be one the best streak has opened
+  setLook(
     id: string,
-    duelId: number,
-    score: number,
-  ): {
-    defended: boolean;
-    area: string;
-    flipped: boolean;
-    bonus: number;
-    total: number;
-  } | null {
-    // the duel must be locked by this defender
-    const d = this.sql
+    body: unknown,
+    band: unknown,
+    style: unknown,
+  ): "ok" | "bad" | "stylelocked" {
+    if (
+      !isColour(body) ||
+      !isColour(band) ||
+      !Number.isInteger(style) ||
+      (style as number) < 0 ||
+      (style as number) >= STYLE_UNLOCK.length
+    )
+      return "bad";
+    const info = this.fighterInfo(id);
+    if ((style as number) >= info.unlocked) return "stylelocked";
+    this.sql.exec(
+      "UPDATE fighters SET body = ?, band = ?, style = ? WHERE player = ?",
+      body,
+      band,
+      style,
+      id,
+    );
+    return "ok";
+  }
+
+  // streak and fight counts for the dashboard
+  private fighterStats(id: string): {
+    streak: number;
+    best: number;
+    wins: number;
+    losses: number;
+  } {
+    this.sql.exec("INSERT OR IGNORE INTO fighters (player) VALUES (?)", id);
+    return this.sql
       .exec<{
-        area: string;
-        attacker: string;
-        team: string;
-        score: number;
-        gain: number;
-        state: string;
-        defender: string;
-      }>("SELECT area, attacker, team, score, gain, state, defender FROM duels WHERE id = ?", duelId)
-      .toArray()[0];
-    // too late or not yours
-    if (!d || d.state !== "defending" || d.defender !== id) return null;
-    // current time
+        streak: number;
+        best: number;
+        wins: number;
+        losses: number;
+      }>("SELECT streak, best, wins, losses FROM fighters WHERE player = ?", id)
+      .one();
+  }
+
+  // starts a raid on a block, the attacker pays the bullet and defenders get a minute to accept
+  raid(id: string, block: string): { fight: number } | string {
+    const player = this.me(id);
     const now = Date.now();
-    // a tie goes to the defender
-    if (score >= d.score) {
-      // the attacker loses a little on this block, it goes to the team holding the block
-      const owner = this.blockOf(d.area).owner;
-      this.push(d.area, owner, DEFEND_LOSS, now, d.team);
-      this.sql.exec(`UPDATE duels SET state = 'defended' WHERE id = ?`, duelId);
-      // the attacker cannot come back to this block for six hours
+    if (!player.team || !player.nickname) return "claim";
+    this.resolveExpired(now);
+    if (player.bullets < 1) return "nobullets";
+    if (!AREA_LIST.some((a) => a.id === block)) return "bad block";
+    const gate = this.attackGate(id, player, block, now);
+    if (typeof gate === "string") return gate;
+    // one raid at a time on a block
+    if (
+      this.sql
+        .exec(
+          `SELECT 1 FROM fights WHERE area = ? AND state IN ('calling', 'live')`,
+          block,
+        )
+        .toArray().length
+    )
+      return "busy";
+    // one waiting raid per player
+    if (
+      this.sql
+        .exec(
+          `SELECT 1 FROM fights WHERE a = ? AND mode = 'raid' AND state IN ('calling', 'live')`,
+          id,
+        )
+        .toArray().length
+    )
+      return "busy";
+    this.sql.exec("UPDATE players SET bullets = bullets - 1 WHERE id = ?", id);
+    this.sql.exec(
+      "INSERT OR REPLACE INTO hits (player, area, at) VALUES (?, ?, ?)",
+      id,
+      block,
+      now,
+    );
+    // the push it makes with a win
+    const gain =
+      Math.round(DUEL_GAIN * gate * this.factor(player.team, block) * 10) / 10;
+    const fight = this.sql
+      .exec<{
+        id: number;
+      }>(`INSERT INTO fights (match, mode, area, a, team, gain, created, state) VALUES (?, 'raid', ?, ?, ?, ?, ?, 'calling') RETURNING id`, crypto.randomUUID(), block, id, player.team, gain, now)
+      .one().id;
+    // the attacker's log line waits for the result
+    this.note(id, "attack", "duel", block, 0, 0, 0, "pending", fight);
+    return { fight };
+  }
+
+  // a defender accepts a raid, returns the match to join
+  acceptCall(id: string, fight: number): { match: string } | string {
+    const player = this.me(id);
+    const now = Date.now();
+    if (!player.team || !player.nickname) return "claim";
+    this.resolveExpired(now);
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ?", fight)
+      .toArray()[0];
+    // only an open call, on a block of the defender's team, never the attacker themselves
+    if (
+      !f ||
+      f.state !== "calling" ||
+      f.a === id ||
+      this.blockOf(f.area!).owner !== player.team
+    )
+      return "nodefend";
+    if (player.bullets < 1) return "nobullets";
+    this.sql.exec("UPDATE players SET bullets = bullets - 1 WHERE id = ?", id);
+    this.sql.exec(
+      `UPDATE fights SET state = 'live', b = ?, accepted = ? WHERE id = ?`,
+      id,
+      now,
+      fight,
+    );
+    return { match: f.match };
+  }
+
+  // where the attacker's raid stands, asked every few seconds while waiting
+  fightState(id: string, fight: number): FightState {
+    const now = Date.now();
+    this.resolveExpired(now);
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ? AND a = ?", fight, id)
+      .toArray()[0];
+    if (!f) return { state: "none" };
+    if (f.state === "calling")
+      return { state: "calling", left: Math.max(0, f.created + CALL_MS - now) };
+    if (f.state === "live") return { state: "live", match: f.match };
+    if (f.state === "landed")
+      return {
+        state: "landed",
+        splash: f.splash,
+        flipped: f.flip === 1,
+        points: f.points,
+      };
+    if (f.state === "void") return { state: "void" };
+    return { state: "ended" };
+  }
+
+  // today's twist, counted in Dhaka days
+  private twistId(now: number): string {
+    return twistOf(Math.floor((now + 6 * 3_600_000) / 86_400_000)).id;
+  }
+
+  // joins the arena queue or pairs with someone who waits, returns the state
+  arenaJoin(id: string): ArenaState | string {
+    const player = this.me(id);
+    const now = Date.now();
+    if (!player.nickname) return "claim";
+    // old waiters are dropped
+    this.sql.exec("DELETE FROM queue WHERE since < ?", now - 45_000);
+    const mine = this.sql
+      .exec<{
+        match: string | null;
+      }>("SELECT match FROM queue WHERE player = ?", id)
+      .toArray()[0];
+    if (mine?.match) return this.arenaPoll(id);
+    // the one who waited longest, never myself
+    const other = this.sql
+      .exec<{
+        player: string;
+      }>("SELECT player FROM queue WHERE match IS NULL AND player != ? ORDER BY since LIMIT 1", id)
+      .toArray()[0];
+    if (!other) {
       this.sql.exec(
-        "INSERT OR REPLACE INTO lockouts (player, area, until) VALUES (?, ?, ?)",
-        d.attacker,
-        d.area,
-        now + LOCKOUT_MS,
+        "INSERT OR REPLACE INTO queue (player, since, match) VALUES (?, ?, NULL)",
+        id,
+        now,
       );
-      // the defender gets the bullet back and bonus points
-      this.refund(id, now);
-      const total = this.award(id, "duel", DEFEND_POINTS);
-      // a tie is a draw in the stats, the defender still holds the block
-      const tie = score === d.score;
+      return { state: "waiting" };
+    }
+    // pair them, the one who waited is seat 0
+    const match = crypto.randomUUID();
+    this.sql.exec(
+      `INSERT INTO fights (match, mode, a, b, created, accepted, state, twist) VALUES (?, 'arena', ?, ?, ?, ?, 'live', ?)`,
+      match,
+      other.player,
+      id,
+      now,
+      now,
+      this.twistId(now),
+    );
+    this.sql.exec(
+      "UPDATE queue SET match = ? WHERE player = ?",
+      match,
+      other.player,
+    );
+    return { state: "matched", match };
+  }
+
+  // asks the queue, a matched player is taken out of it
+  arenaPoll(id: string): ArenaState {
+    const row = this.sql
+      .exec<{
+        match: string | null;
+      }>("SELECT match FROM queue WHERE player = ?", id)
+      .toArray()[0];
+    if (!row) return { state: "none" };
+    if (!row.match) {
+      // keep the place fresh while the player keeps asking
       this.sql.exec(
-        `UPDATE log SET result = ? WHERE duel = ? AND role = 'attack'`,
-        tie ? "draw" : "lost",
-        duelId,
+        "UPDATE queue SET since = ? WHERE player = ?",
+        Date.now(),
+        id,
+      );
+      return { state: "waiting" };
+    }
+    this.sql.exec("DELETE FROM queue WHERE player = ?", id);
+    return { state: "matched", match: row.match };
+  }
+
+  // leaves the queue
+  arenaLeave(id: string): void {
+    this.sql.exec("DELETE FROM queue WHERE player = ? AND match IS NULL", id);
+  }
+
+  // the seat of a player in a match, null when the player does not belong to it or the fight is not live, this is what lets a socket in
+  seatFor(id: string, match: string): Seat | null {
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE match = ?", match)
+      .toArray()[0];
+    if (!f || f.state !== "live") return null;
+    const seat = f.a === id ? 0 : f.b === id ? 1 : null;
+    if (seat === null) return null;
+    const nick = this.sql
+      .exec<{
+        nickname: string | null;
+      }>("SELECT nickname FROM players WHERE id = ?", id)
+      .one().nickname;
+    if (!nick) return null;
+    const look = this.fighterInfo(id);
+    return {
+      seat,
+      id,
+      nick,
+      body: look.body,
+      band: look.band,
+      style: look.style,
+      mode: f.mode,
+      fight: f.id,
+      rules: f.twist,
+      live: false,
+    };
+  }
+
+  // updates the streak of a fighter after a result, a repeat win over the same opponent does not grow the streak
+  private bump(
+    id: string,
+    foe: string,
+    result: "win" | "loss" | "draw",
+  ): { streak: number; best: number; unlocked: number | null } {
+    const r = this.sql
+      .exec<{
+        streak: number;
+        best: number;
+        last_foe: string | null;
+      }>("SELECT streak, best, last_foe FROM fighters WHERE player = ?", id)
+      .toArray()[0] ?? { streak: 0, best: 0, last_foe: null };
+    this.sql.exec("INSERT OR IGNORE INTO fighters (player) VALUES (?)", id);
+    if (result === "draw")
+      return { streak: r.streak, best: r.best, unlocked: null };
+    if (result === "loss") {
+      this.sql.exec(
+        "UPDATE fighters SET streak = 0, losses = losses + 1, last_foe = NULL WHERE player = ?",
+        id,
+      );
+      return { streak: 0, best: r.best, unlocked: null };
+    }
+    const streak = r.last_foe === foe ? r.streak : r.streak + 1;
+    const best = Math.max(r.best, streak);
+    this.sql.exec(
+      "UPDATE fighters SET streak = ?, best = ?, wins = wins + 1, last_foe = ? WHERE player = ?",
+      streak,
+      best,
+      foe,
+      id,
+    );
+    // a style that just opened
+    const before = unlockedStyles(r.best);
+    const after = unlockedStyles(best);
+    return { streak, best, unlocked: after > before ? after - 1 : null };
+  }
+
+  // adds a result to the score between two players and returns it from the point of view of the first one
+  private pair(
+    me: string,
+    foe: string,
+    winner: string | null,
+  ): { won: number; lost: number } {
+    const [lo, hi] = me < foe ? [me, foe] : [foe, me];
+    this.sql.exec("INSERT OR IGNORE INTO h2h (a, b) VALUES (?, ?)", lo, hi);
+    if (winner)
+      this.sql.exec(
+        `UPDATE h2h SET ${winner === lo ? "wa" : "wb"} = ${winner === lo ? "wa" : "wb"} + 1 WHERE a = ? AND b = ?`,
+        lo,
+        hi,
+      );
+    const r = this.sql
+      .exec<{
+        wa: number;
+        wb: number;
+      }>("SELECT wa, wb FROM h2h WHERE a = ? AND b = ?", lo, hi)
+      .one();
+    return me === lo ? { won: r.wa, lost: r.wb } : { won: r.wb, lost: r.wa };
+  }
+
+  // stores a finished fight for the replay link, old ones are thrown away
+  private saveReplay(
+    f: FightRow,
+    log: unknown,
+    wins: number[],
+    winner: number,
+    now: number,
+  ): string {
+    const id = Array.from(
+      crypto.getRandomValues(new Uint8Array(8)),
+      (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31],
+    ).join("");
+    const who = [f.a, f.b!].map((p) => {
+      const n = this.sql
+        .exec<{
+          nickname: string;
+        }>("SELECT nickname FROM players WHERE id = ?", p)
+        .one().nickname;
+      const l = this.fighterInfo(p);
+      return { nick: n, body: l.body, band: l.band, style: l.style };
+    });
+    const data: ReplayData = {
+      rules: f.twist,
+      players: who,
+      log: log as [number, number, number][],
+      wins,
+      winner,
+      at: now,
+    };
+    const text = JSON.stringify(data);
+    // a record that is somehow huge is not kept
+    if (text.length < 120_000)
+      this.sql.exec(
+        "INSERT INTO replays (id, at, data) VALUES (?, ?, ?)",
+        id,
+        now,
+        text,
+      );
+    this.sql.exec("DELETE FROM replays WHERE at < ?", now - 14 * 86_400_000);
+    this.sql.exec(
+      "DELETE FROM replays WHERE id IN (SELECT id FROM replays ORDER BY at DESC LIMIT -1 OFFSET 1500)",
+    );
+    return id;
+  }
+
+  // a saved fight for the replay page
+  replayOf(id: string): ReplayData | null {
+    const r = this.sql
+      .exec<{ data: string }>("SELECT data FROM replays WHERE id = ?", id)
+      .toArray()[0];
+    return r ? (JSON.parse(r.data) as ReplayData) : null;
+  }
+
+  // the match room reports a finished fight, settles the stakes and returns what each seat sees
+  fightDone(
+    fight: number,
+    r: {
+      winner: number;
+      forfeit: boolean;
+      wins: number[];
+      hp: number;
+      log: unknown;
+      rounds: unknown;
+    },
+  ): FightEnd[] | null {
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ?", fight)
+      .toArray()[0];
+    // only a live fight is settled, and only once
+    if (!f || f.state !== "live" || !f.b) return null;
+    const now = Date.now();
+    const winner: -1 | 0 | 1 = r.winner === 0 || r.winner === 1 ? r.winner : -1;
+    const hp = Math.min(100, Math.max(0, Math.round(Number(r.hp) || 0)));
+    const ids = [f.a, f.b];
+    const wins = Array.isArray(r.wins)
+      ? r.wins.map((n) => (Number.isInteger(n) ? n : 0))
+      : [0, 0];
+    const replay = this.saveReplay(f, r.log, wins, winner, now);
+    // points and paint, only raids move the map
+    let splash = 0;
+    let flipped = false;
+    const points = [0, 0];
+    if (f.mode === "raid" && f.area) {
+      if (winner === 0) {
+        // the attacker wins and the push lands
+        const push = this.push(f.area, f.team!, f.gain, now);
+        splash = push.gain;
+        flipped = push.flipped;
+        points[0] = FIGHT_POINTS + hp;
+        this.sql.exec(
+          `UPDATE fights SET state = 'landed', splash = ?, flip = ?, points = ? WHERE id = ?`,
+          splash,
+          flipped ? 1 : 0,
+          points[0],
+          fight,
+        );
+      } else {
+        // the defender wins, a draw goes to the defender too
+        const owner = this.blockOf(f.area).owner;
+        this.push(f.area, owner, DEFEND_LOSS, now, f.team!);
+        this.sql.exec(
+          "INSERT OR REPLACE INTO lockouts (player, area, until) VALUES (?, ?, ?)",
+          f.a,
+          f.area,
+          now + LOCKOUT_MS,
+        );
+        this.refund(f.b, now);
+        points[1] = DEFEND_POINTS + hp;
+        this.sql.exec(
+          `UPDATE fights SET state = 'defended', points = ? WHERE id = ?`,
+          points[1],
+          fight,
+        );
+      }
+    } else
+      this.sql.exec(`UPDATE fights SET state = 'done' WHERE id = ?`, fight);
+    // totals and the battle log
+    const totals = [0, 1].map((i) =>
+      points[i] > 0
+        ? this.award(ids[i], "duel", points[i])
+        : this.sql
+            .exec<{
+              points: number;
+            }>("SELECT points FROM players WHERE id = ?", ids[i])
+            .one().points,
+    );
+    if (f.mode === "raid" && f.area) {
+      const res0 = winner === 0 ? "won" : winner === 1 ? "lost" : "draw";
+      this.sql.exec(
+        `UPDATE log SET result = ?, splash = ?, points = ?, score = ? WHERE duel = ? AND role = 'attack'`,
+        res0,
+        splash,
+        points[0],
+        winner === 0 ? hp : 0,
+        fight,
       );
       this.note(
-        id,
+        f.b,
         "defend",
         "duel",
-        d.area,
-        score,
-        score + DEFEND_POINTS,
+        f.area,
+        winner === 1 ? hp : 0,
+        points[1],
         0,
-        tie ? "draw" : "won",
-        duelId,
+        winner === 1 ? "won" : winner === 0 ? "lost" : "draw",
+        fight,
+      );
+    }
+    // streaks, scores and the look of the answer
+    return [0, 1].map((i) => {
+      const result = winner === -1 ? "draw" : winner === i ? "win" : "loss";
+      const s = this.bump(ids[i], ids[1 - i], result);
+      const h = this.pair(
+        ids[i],
+        ids[1 - i],
+        i === 0 ? (winner === -1 ? null : ids[winner]) : null,
       );
       return {
-        defended: true,
-        area: d.area,
-        flipped: false,
-        bonus: DEFEND_POINTS,
-        total,
+        won: winner === -1 ? null : winner === i,
+        points: points[i],
+        splash: i === 0 ? splash : 0,
+        flipped: i === 0 && flipped,
+        area: f.area,
+        streak: s.streak,
+        best: s.best,
+        unlocked: s.unlocked,
+        h2h: h,
+        replay,
+        total: totals[i],
       };
-    }
-    // the attacker wins and the push lands
-    const result = this.push(d.area, d.team, d.gain, now);
-    this.sql.exec(`UPDATE duels SET state = 'landed' WHERE id = ?`, duelId);
-    // the attacker won, the defender lost
+    });
+  }
+
+  // the room says the fight cannot be decided, bullets come back
+  fightVoid(fight: number): void {
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ?", fight)
+      .toArray()[0];
+    if (!f || f.state !== "live") return;
+    this.sql.exec(`UPDATE fights SET state = 'void' WHERE id = ?`, fight);
+    if (f.mode !== "raid") return;
+    const now = Date.now();
+    this.refund(f.a, now);
+    if (f.b) this.refund(f.b, now);
     this.sql.exec(
-      `UPDATE log SET result = 'won', splash = ? WHERE duel = ? AND role = 'attack'`,
-      result.gain,
-      duelId,
+      `UPDATE log SET result = 'lost', score = 0 WHERE duel = ? AND role = 'attack'`,
+      fight,
     );
-    this.note(id, "defend", "duel", d.area, score, score, 0, "lost", duelId);
-    return {
-      defended: false,
-      area: d.area,
-      flipped: result.flipped,
-      bonus: 0,
-      total: this.me(id).points,
-    };
+  }
+
+  // one seat never showed up
+  fightNoShow(fight: number, missing: 0 | 1): void {
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ?", fight)
+      .toArray()[0];
+    if (!f || f.state !== "live") return;
+    // an arena fight just disappears
+    if (f.mode !== "raid")
+      return void this.sql.exec(
+        `UPDATE fights SET state = 'void' WHERE id = ?`,
+        fight,
+      );
+    // a defender who accepted and never came loses the bullet and the raid lands unopposed
+    if (missing === 1) return this.landUnopposed(f, Date.now());
+    // an attacker who never came loses to the defender
+    this.fightDone(fight, {
+      winner: 1,
+      forfeit: true,
+      wins: [0, 2],
+      hp: 0,
+      log: [],
+      rounds: [],
+    });
+  }
+
+  // a new arena fight between the same two players
+  rematch(fight: number): number | null {
+    const f = this.sql
+      .exec<FightRow>("SELECT * FROM fights WHERE id = ?", fight)
+      .toArray()[0];
+    if (!f || f.mode !== "arena" || f.state !== "done" || !f.b) return null;
+    const now = Date.now();
+    return this.sql
+      .exec<{
+        id: number;
+      }>(`INSERT INTO fights (match, mode, a, b, created, accepted, state, twist) VALUES (?, 'arena', ?, ?, ?, ?, 'live', ?) RETURNING id`, crypto.randomUUID(), f.a, f.b, now, now, this.twistId(now))
+      .one().id;
   }
 
   // finds a player id by nickname
@@ -951,13 +1443,8 @@ export class World extends DurableObject<Env> {
       solo: soloOf("attack"),
       duel: { attack: atk, defend: def, ...rest },
       areas,
-      practice: {
-        duelBest: num(
-          `SELECT MAX(score) n FROM log WHERE player = ? AND role = 'practice' AND kind = 'duel'`,
-          id,
-        ),
-        solo: soloOf("practice"),
-      },
+      practice: { solo: soloOf("practice") },
+      fighter: this.fighterStats(id),
     };
   }
 
@@ -979,7 +1466,7 @@ export class World extends DurableObject<Env> {
     // the very first run only notes the week
     if (!row) return;
     // the map goes back to every block fully its own
-    for (const t of ["shares", "blocks", "duels", "lockouts", "hits"])
+    for (const t of ["shares", "blocks", "fights", "queue", "lockouts", "hits"])
       this.sql.exec(`DELETE FROM ${t}`);
     // tickets from the old week are void
     this.sql.exec("UPDATE challenges SET done = 1");

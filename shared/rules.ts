@@ -25,8 +25,16 @@ export const SHIELD_MS = 7_200_000;
 export const DUEL_GAIN = 20;
 // what a lost duel costs the attacker on that block in percent
 export const DEFEND_LOSS = 5;
-// how long defenders have to answer a duel
-export const DUEL_WINDOW_MS = 3_600_000;
+// how long defenders have to accept a raid, after that it lands unopposed
+export const CALL_MS = 60_000;
+// an unopposed raid pushes this share of the normal gain
+export const UNOPPOSED = 0.5;
+// points an unopposed raid earns the attacker
+export const UNOPPOSED_POINTS = 50;
+// points for winning a fight, the life left in percent comes on top
+export const FIGHT_POINTS = 100;
+// a live fight that never reported back is settled as unopposed after this long
+export const LIVE_GRACE_MS = 180_000;
 
 // the evening war hours in Dhaka time, 6 to 8 pm
 export const WAR_START = 18;

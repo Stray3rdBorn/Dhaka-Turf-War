@@ -46,8 +46,7 @@ export type Profile = {
   // contribution per block, biggest first
   areas: AreaStat[];
   // best practice results
-  practice: {
-    duelBest: number;
-    solo: Record<"easy" | "moderate" | "hard", SoloStat>;
-  };
+  practice: { solo: Record<"easy" | "moderate" | "hard", SoloStat> };
+  // the fighter, win streak now and best, fights won and lost
+  fighter: { streak: number; best: number; wins: number; losses: number };
 };

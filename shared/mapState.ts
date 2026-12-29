@@ -10,17 +10,17 @@ export type BlockState = {
   lockedUntil: number;
 };
 
-// a duel waiting for a defender
+// a raid waiting for a defender to accept
 export type DuelAlert = {
-  // number of the duel
+  // number of the fight
   id: number;
   // the block under attack
   area: string;
   // the attacking team
   team: string;
-  // the attacker's score the defender has to beat
-  score: number;
-  // when the attack lands if nobody defends, in milliseconds
+  // the attacker's nickname
+  by: string;
+  // when the attack lands unopposed if nobody accepts, in milliseconds
   expires: number;
 };
 
