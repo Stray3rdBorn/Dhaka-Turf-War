@@ -105,9 +105,9 @@ const EN = {
   costs: "Costs 1 bullet.",
   weaker: " Weaker hit, you hit this block recently.",
   warNote: " War hours, hits are 1.5x stronger.",
-  traffic: "The Departure",
-  watchman: "Watchman Run",
-  getaway: "Getaway Run",
+  traffic: "Departure",
+  watchman: "Watchmen",
+  getaway: "Breakout",
   helpEasy:
     "Get the rickshaw across town before the clock runs out. At every junction tap the next one to drive to. Green lights are fast, amber is slow, and a red light makes you wait. The lights follow a cycle, so learn it.",
   helpModerate:
