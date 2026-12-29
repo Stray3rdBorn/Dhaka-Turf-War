@@ -35,6 +35,7 @@ import { useSky } from "./useSky";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
+const WEEK_ANNOUNCEMENT_KEY = "dtw-week-announcement";
 
 // the whole screen
 export default function App() {
@@ -50,6 +51,18 @@ export default function App() {
   const [screen, setScreen] = useState<"menu" | "map">("menu");
   // the practice list
   const [practice, setPractice] = useState(false);
+  // whether the map's feed panel is open
+  const [feedOpen, setFeedOpen] = useState(false);
+  // the weekly reset announcement, dismissed per reset
+  const [weekAnnouncement, setWeekAnnouncement] = useState<number | null>(null);
+  const [dismissedWeek, setDismissedWeek] = useState<number | null>(() => {
+    try {
+      const saved = Number(localStorage.getItem(WEEK_ANNOUNCEMENT_KEY));
+      return Number.isFinite(saved) && saved > 0 ? saved : null;
+    } catch {
+      return null;
+    }
+  });
   // the dashboard window
   const [dashboard, setDashboard] = useState(false);
   // the gang page and the leaderboard page
@@ -137,6 +150,23 @@ export default function App() {
       clearInterval(tick);
     };
   }, []);
+
+  useEffect(() => {
+    const announcement = state?.feed.find((line) => line.text === "week");
+    if (announcement && announcement.at !== dismissedWeek)
+      setWeekAnnouncement(announcement.at);
+  }, [state, dismissedWeek]);
+
+  const dismissWeekAnnouncement = () => {
+    if (weekAnnouncement === null) return;
+    setDismissedWeek(weekAnnouncement);
+    setWeekAnnouncement(null);
+    try {
+      localStorage.setItem(WEEK_ANNOUNCEMENT_KEY, String(weekAnnouncement));
+    } catch {
+      // the announcement stays dismissed until this page is closed
+    }
+  };
 
   // a bullet timer that ran out means a fresh look at the player
   useEffect(() => {
@@ -265,79 +295,116 @@ export default function App() {
               </div>
             </div>
           </header>
-          {/* the latest takeover */}
-          {state?.feed[0] && (
-            <p className="relative z-10 border-b border-er-brown bg-er-dark px-4 py-1 text-center text-xs">
-              {feed(state.feed[0].text)}
-            </p>
-          )}
-          {/* only the map viewport scrolls and zooms */}
-          <div className="relative z-10 min-h-0 flex-1">
-            <div
-              ref={scroller}
-              className="h-full overflow-auto [touch-action:pan-x_pan-y]"
-            >
-              {failed && (
-                <p className="panel m-8 rounded-xl p-4 text-center">
-                  {t("mapFail")}
-                </p>
-              )}
-              {!failed && !state && (
-                <p className="mt-8 text-center">{t("loadingStreets")}</p>
-              )}
-              {/* the larger minimum keeps area names readable at normal zoom */}
-              {state && (
-                <div
-                  className="mx-auto"
-                  style={{
-                    width: `${zoom * 100}%`,
-                    minWidth: `${640 * zoom}px`,
-                  }}
+          {/* map and feed sit beside each other like a video and chat */}
+          <div className="relative z-10 flex min-h-0 flex-1">
+            <div className="relative min-w-0 flex-1">
+              <div
+                ref={scroller}
+                className="h-full overflow-auto [touch-action:pan-x_pan-y]"
+              >
+                {failed && (
+                  <p className="panel m-8 rounded-xl p-4 text-center">
+                    {t("mapFail")}
+                  </p>
+                )}
+                {!failed && !state && (
+                  <p className="mt-8 text-center">{t("loadingStreets")}</p>
+                )}
+                {/* the larger minimum keeps area names readable at normal zoom */}
+                {state && (
+                  <div
+                    className="mx-auto"
+                    style={{
+                      width: `${zoom * 100}%`,
+                      minWidth: `${640 * zoom}px`,
+                    }}
+                  >
+                    <TurfMap
+                      state={state}
+                      selected={selected}
+                      onSelect={setSelected}
+                    />
+                  </div>
+                )}
+              </div>
+              <div
+                role="group"
+                aria-label={t("zoomGroup")}
+                className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
+              >
+                <button
+                  type="button"
+                  aria-label={t("zoomOut")}
+                  title={t("zoomOut")}
+                  disabled={zoom <= MIN_ZOOM}
+                  onClick={() => adjustZoom(-0.1)}
+                  className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
                 >
-                  <TurfMap
-                    state={state}
-                    selected={selected}
-                    onSelect={setSelected}
-                  />
+                  -
+                </button>
+                <span className="min-w-12 text-center text-xs">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("zoomIn")}
+                  title={t("zoomIn")}
+                  disabled={zoom >= MAX_ZOOM}
+                  onClick={() => adjustZoom(0.1)}
+                  className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(0.5)}
+                  className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+                >
+                  {t("zoomReset")}
+                </button>
+                <button
+                  type="button"
+                  aria-label={feedOpen ? t("feedHide") : t("feedShow")}
+                  aria-expanded={feedOpen}
+                  onClick={() => setFeedOpen((open) => !open)}
+                  className="btn h-10 rounded-lg px-2 text-xs font-semibold"
+                >
+                  {feedOpen ? t("feedHide") : t("feedShow")}
+                </button>
+              </div>
+            </div>
+            {feedOpen && (
+              <aside
+                aria-label={t("feedTitle")}
+                className="panel flex w-72 max-w-[42vw] shrink-0 flex-col border-l border-er-brown text-ink"
+              >
+                <div className="flex items-center justify-between border-b border-er-brown px-3 py-2">
+                  <h2 className="font-title text-sm font-bold tracking-wider">
+                    {t("feedTitle")}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setFeedOpen(false)}
+                    className="btn rounded-lg px-2 py-1 text-xs font-semibold"
+                  >
+                    {t("close")}
+                  </button>
                 </div>
-              )}
-            </div>
-            <div
-              role="group"
-              aria-label={t("zoomGroup")}
-              className="panel absolute right-5 top-2 z-10 flex items-center gap-1 rounded-xl p-1 text-ink"
-            >
-              <button
-                type="button"
-                aria-label={t("zoomOut")}
-                title={t("zoomOut")}
-                disabled={zoom <= MIN_ZOOM}
-                onClick={() => adjustZoom(-0.1)}
-                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-              >
-                -
-              </button>
-              <span className="min-w-12 text-center text-xs">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                aria-label={t("zoomIn")}
-                title={t("zoomIn")}
-                disabled={zoom >= MAX_ZOOM}
-                onClick={() => adjustZoom(0.1)}
-                className="btn size-10 rounded-lg text-xl font-bold disabled:opacity-40"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(0.5)}
-                className="btn h-10 rounded-lg px-2 text-xs font-semibold"
-              >
-                {t("zoomReset")}
-              </button>
-            </div>
+                <ol className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-sm">
+                  {state?.feed.map((line, index) => (
+                    <li
+                      key={`${line.at}-${index}`}
+                      className="border-b border-er-brown/60 pb-2"
+                    >
+                      {feed(line.text)}
+                    </li>
+                  ))}
+                  {state && state.feed.length === 0 && (
+                    <li className="text-er-amber">{t("feedEmpty")}</li>
+                  )}
+                </ol>
+              </aside>
+            )}
           </div>
         </>
       )}
@@ -431,6 +498,35 @@ export default function App() {
           home={me?.home ?? null}
         />
       )}
+      {screen === "map" &&
+        weekAnnouncement !== null &&
+        !game &&
+        !fight &&
+        !replayId && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="week-announcement-title"
+            className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4"
+          >
+            <div className="panel w-full max-w-md rounded-xl p-5 text-center">
+              <h2
+                id="week-announcement-title"
+                className="font-title text-xl font-bold tracking-wider"
+              >
+                {t("weekAnnouncementTitle")}
+              </h2>
+              <p className="mt-3">{feed("week")}</p>
+              <button
+                type="button"
+                onClick={dismissWeekAnnouncement}
+                className="btn mt-4 rounded-lg px-4 py-2 font-title text-sm font-semibold tracking-wider"
+              >
+                {t("close")}
+              </button>
+            </div>
+          </div>
+        )}
     </main>
   );
 }
