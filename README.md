@@ -1,4 +1,4 @@
-# Dhaka Turf War
+# Genjam
 
 A browser game about neighbourhood pride in Dhaka. Open a link, splash paint for your area, join the war. No download, no sign-up wall, no camera or mic. Phone first, desktop works.
 
