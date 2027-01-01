@@ -13,6 +13,7 @@ import {
 // the fight code and the lockstep engine
 import * as F from "../shared/fight";
 import { Lock } from "../shared/lockstep";
+import { FIGHTER_COUNT, validPicks } from "../shared/fighters";
 
 // the server address, set by the runner
 const BASE = process.env.BASE ?? "http://localhost:4179";
@@ -274,8 +275,8 @@ const play = (
   for (let i = 1; i <= steps; i++) F.step(g, a(i), b(i));
 };
 // a fresh fight already in the fight phase
-const ready = () => {
-  const g = F.newFight();
+const ready = (picks: [number, number] = [1, 1]) => {
+  const g = F.newFight(F.STANDARD, picks);
   play(
     g,
     () => 0,
@@ -352,14 +353,14 @@ function engine() {
   check(g.f[1].hp === F.HP, "a punch out of reach does nothing");
   // the same buttons always give the same fight
   const run = () => {
-    const x = F.newFight();
-    for (let i = 1; i <= 3000; i++) F.step(x, (i * 7) % 63, (i * 13) % 63);
+    const x = F.newFight(F.STANDARD, [4, 2]);
+    for (let i = 1; i <= 3000; i++) F.step(x, (i * 7) % 127, (i * 13) % 127);
     return JSON.stringify([x.f, x.wins, x.log, x.phase, x.tick]);
   };
   check(run() === run(), "the fight is deterministic");
   // a fight with a lone attacker ends with a winner and a valid record
   const log: [number, number, number][] = [];
-  const g2 = F.newFight();
+  const g2 = F.newFight(F.STANDARD, [1, 0]);
   for (let i = 1; g2.phase !== "over" && i < 20000; i++) {
     const gap = g2.f[1].x - g2.f[0].x;
     const m = gap > 90 ? F.RIGHT : i % 12 === 0 ? F.PUNCH : 0;
@@ -367,17 +368,124 @@ function engine() {
       log.push([0, i, m]);
     F.step(g2, m, 0);
   }
-  const again = F.replay(F.STANDARD, log);
+  const again = F.replay(F.STANDARD, [1, 0], log);
   check(
     g2.phase === "over" && g2.winner === 0 && !!again && again.winner === 0,
     "a record replays to the same winner",
   );
+  // the roster rules, no mirror and only real fighters
   check(
-    F.replay(F.STANDARD, [[0, 5, 99]]) === null &&
-      F.replay(F.STANDARD, [
-        [0, 9, 1],
-        [0, 4, 1],
-      ]) === null,
+    validPicks([0, 1]) &&
+      !validPicks([3, 3]) &&
+      !validPicks([0, 8]) &&
+      !validPicks([0, 1.5]),
+    "picks need two different real fighters",
+  );
+  // honk freezes a foe in reach without hurting it
+  g = ready([0, 1]);
+  g.f[0].x = 400;
+  g.f[1].x = 520;
+  play(
+    g,
+    (n) => (n === 1 ? F.UNIQUE : 0),
+    () => 0,
+    10,
+  );
+  check(
+    g.f[1].hp === F.HP && g.f[1].act === "hit",
+    "honk stuns without damage",
+  );
+  // the lathi reaches far and hits with the damage stat of the tong er mama
+  g = ready([2, 1]);
+  g.f[0].x = 400;
+  g.f[1].x = 630;
+  play(
+    g,
+    (n) => (n === 1 ? F.UNIQUE : 0),
+    () => 0,
+    16,
+  );
+  check(
+    g.f[1].hp === F.HP - 143,
+    `lathi hits from far for 143, took ${F.HP - g.f[1].hp}`,
+  );
+  // the hard shell takes a little off every hit
+  g = ready([1, 0]);
+  g.f[0].x = 400;
+  g.f[1].x = 480;
+  play(
+    g,
+    (n) => (n === 1 ? F.PUNCH : 0),
+    () => 0,
+    10,
+  );
+  check(
+    g.f[1].hp === F.HP - 65,
+    `hard shell makes a punch cost 65, took ${F.HP - g.f[1].hp}`,
+  );
+  // the slap hits twice
+  g = ready([4, 1]);
+  g.f[0].x = 400;
+  g.f[1].x = 480;
+  play(
+    g,
+    (n) => (n === 1 ? F.UNIQUE : 0),
+    () => 0,
+    14,
+  );
+  check(
+    g.f[1].hp === F.HP - 58,
+    `slap lands two hits of 29, took ${F.HP - g.f[1].hp}`,
+  );
+  // gear swallows a hit that would hurt and is used up
+  g = ready([1, 7]);
+  g.f[0].x = 400;
+  g.f[1].x = 480;
+  play(
+    g,
+    (n) => (n === 5 ? F.PUNCH : 0),
+    () => F.BLOCK,
+    14,
+  );
+  check(
+    g.f[1].hp === F.HP && g.f[1].gear === 1,
+    "gear cancels a hit and loses one charge",
+  );
+  // a feint on a blocker takes the guard away and the next hit does double
+  g = ready([6, 1]);
+  g.f[0].x = 400;
+  g.f[1].x = 480;
+  play(
+    g,
+    (n) => (n === 1 ? F.UNIQUE : n === 18 ? F.PUNCH : 0),
+    () => F.BLOCK,
+    30,
+  );
+  check(
+    g.f[1].hp === F.HP - 118,
+    `feint then punch does double, took ${F.HP - g.f[1].hp}`,
+  );
+  // the book smart perk slows the foe after a hit
+  g = ready([4, 1]);
+  g.f[0].x = 400;
+  g.f[1].x = 480;
+  play(
+    g,
+    (n) => (n === 1 ? F.PUNCH : 0),
+    () => 0,
+    10,
+  );
+  check(g.f[1].slow > 0, "book smart slows the foe after a hit");
+  check(
+    F.replay(F.STANDARD, [1, 0], [[0, 5, 999]]) === null &&
+      F.replay(
+        F.STANDARD,
+        [1, 0],
+        [
+          [0, 9, 1],
+          [0, 4, 1],
+        ],
+      ) === null,
     "bad records are refused",
   );
 }
@@ -386,8 +494,15 @@ function engine() {
 function fightBot(
   cookie: string,
   match: string,
+  want: number,
   plan: (g: F.Fight, seat: 0 | 1, r: F.Rules) => number,
-): Promise<{ seat: number; over: any; rules: F.Rules }> {
+): Promise<{
+  seat: number;
+  over: any;
+  rules: F.Rules;
+  picks: [number, number];
+  clashed: boolean;
+}> {
   return new Promise((resolve, reject) => {
     const ws = new (WebSocket as any)(
       BASE.replace("http", "ws") + "/api/fight?m=" + match,
@@ -396,6 +511,8 @@ function fightBot(
     let seat: 0 | 1 = 0;
     let lock: Lock | null = null;
     let rules: F.Rules = F.STANDARD;
+    let picks: [number, number] = [0, 1];
+    let clashed = false;
     const timers: any[] = [];
     const stop = () =>
       timers.forEach((t) => (clearInterval(t), clearTimeout(t)));
@@ -418,14 +535,26 @@ function fightBot(
                 JSON.stringify({
                   t: "ready",
                   rtt: 40 + (performance.now() - sent) * 0,
+                  pick: want,
                 }),
               ),
             200,
           ),
         );
+      } else if (m.t === "clash") {
+        // the other bot holds that fighter, take the next one
+        clashed = true;
+        ws.send(
+          JSON.stringify({
+            t: "ready",
+            rtt: 40,
+            pick: (m.pick + 1) % FIGHTER_COUNT,
+          }),
+        );
       } else if (m.t === "go") {
         rules = F.TWISTS.find((w) => w.id === m.rules)?.rules ?? F.STANDARD;
-        lock = new Lock(rules, m.d, seat);
+        picks = m.picks;
+        lock = new Lock(rules, m.picks, m.d, seat);
         // a step every 20 ms and a message every 60 ms like the phone
         timers.push(
           setInterval(() => lock && lock.tick(plan(lock.g, seat, rules)), 20),
@@ -438,7 +567,7 @@ function fightBot(
         clearTimeout(fail);
         stop();
         ws.close();
-        resolve({ seat, over: m, rules });
+        resolve({ seat, over: m, rules, picks, clashed });
       }
     };
   });
@@ -495,10 +624,16 @@ async function arena() {
   };
   // the one who waited longest sits in seat 0
   const [ra, rb] = await Promise.all([
-    fightBot(a.cookie(), match, attack),
-    fightBot(b.cookie(), match, attack),
+    fightBot(a.cookie(), match, 2, attack),
+    fightBot(b.cookie(), match, 2, attack),
   ]);
   const attacker = ra.seat === 0 ? ra : rb;
+  check(
+    ra.clashed !== rb.clashed &&
+      ra.picks[0] !== ra.picks[1] &&
+      ra.picks.join() === rb.picks.join(),
+    "two players who picked the same fighter get a clash, the later one picks again, both see the same pair",
+  );
   check(
     ra.over.winner === rb.over.winner && ra.over.winner === 0,
     `both screens and the room agree, seat 0 won ${ra.over.wins[0]} to ${ra.over.wins[1]}`,
@@ -508,7 +643,8 @@ async function arena() {
     "the room reported to the database and a replay was saved",
   );
   const [st, rep] = await a("/api/replay?id=" + attacker.over.end.replay);
-  const again = st === 200 ? F.replay(attacker.rules, rep.log) : null;
+  const again =
+    st === 200 ? F.replay(attacker.rules, rep.picks, rep.log) : null;
   check(
     !!again && again.winner === 0,
     "the saved replay plays to the same winner",
