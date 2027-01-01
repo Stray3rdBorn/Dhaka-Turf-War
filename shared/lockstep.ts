@@ -22,10 +22,11 @@ export class Lock {
 
   constructor(
     rules: Rules,
+    picks: [number, number],
     private d: number,
     private seat: 0 | 1,
   ) {
-    this.g = newFight(rules);
+    this.g = newFight(rules, picks);
     this.front = [d, d];
   }
 
