@@ -100,6 +100,7 @@ export type ArenaState =
 // a saved fight for the replay page
 export type ReplayData = {
   rules: string;
+  picks: [number, number];
   players: { nick: string; body: string; band: string; style: number }[];
   log: [number, number, number][];
   wins: number[];
