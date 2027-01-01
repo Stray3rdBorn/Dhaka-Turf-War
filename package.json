@@ -12,6 +12,7 @@
     "check:tests": "tsc --noEmit -p tests/tsconfig.json",
     "types": "wrangler types",
     "build": "tsc --noEmit && vite build",
+    "balance": "node tests/balance.mjs",
     "preview": "npm run build && vite preview",
     "deploy": "npm run build && wrangler deploy",
     "map:build": "python tools/build_map.py"
