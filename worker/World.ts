@@ -1092,6 +1092,7 @@ export class World extends DurableObject<Env> {
   // stores a finished fight for the replay link, old ones are thrown away
   private saveReplay(
     f: FightRow,
+    picks: [number, number],
     log: unknown,
     wins: number[],
     winner: number,
@@ -1112,6 +1113,7 @@ export class World extends DurableObject<Env> {
     });
     const data: ReplayData = {
       rules: f.twist,
+      picks,
       players: who,
       log: log as [number, number, number][],
       wins,
@@ -1148,6 +1150,7 @@ export class World extends DurableObject<Env> {
     r: {
       winner: number;
       forfeit: boolean;
+      picks: [number, number];
       wins: number[];
       hp: number;
       log: unknown;
@@ -1166,7 +1169,7 @@ export class World extends DurableObject<Env> {
     const wins = Array.isArray(r.wins)
       ? r.wins.map((n) => (Number.isInteger(n) ? n : 0))
       : [0, 0];
-    const replay = this.saveReplay(f, r.log, wins, winner, now);
+    const replay = this.saveReplay(f, r.picks, r.log, wins, winner, now);
     // points and paint, only raids move the map
     let splash = 0;
     let flipped = false;
@@ -1297,6 +1300,7 @@ export class World extends DurableObject<Env> {
     this.fightDone(fight, {
       winner: 1,
       forfeit: true,
+      picks: [0, 1],
       wins: [0, 2],
       hp: 0,
       log: [],
