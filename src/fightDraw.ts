@@ -11,6 +11,8 @@ import {
   type Fight,
   type Fighter,
 } from "../shared/fight";
+// the moves of every fighter, used to pose the unique move
+import { SPECS, type Move } from "../shared/fighters";
 // the look of a fighter
 import type { Look } from "../shared/look";
 
@@ -29,7 +31,7 @@ export type Side = Look & { nick: string };
 
 // short lived effects the screen adds on top of the fight, they are not part of the fight itself
 export type Fx = {
-  kind: "hit" | "block" | "break" | "whiff";
+  kind: "hit" | "block" | "break" | "whiff" | "honk" | "gear";
   x: number;
   y: number;
   age: number;
@@ -77,19 +79,174 @@ function bent(
   limb(c, ex, ey, x2, y2, w, colour);
 }
 
+// how each fighter is built, height and bulk are multipliers on the shared skeleton
+const BUILD: { h: number; bulk: number }[] = [
+  // cng driver, wide and solid
+  { h: 1.0, bulk: 1.3 },
+  // autorickshawala, lean
+  { h: 1.02, bulk: 0.9 },
+  // tong er mama, tall and heavy
+  { h: 1.14, bulk: 1.2 },
+  // pathao biker, slim
+  { h: 1.0, bulk: 0.85 },
+  // college student, short
+  { h: 0.9, bulk: 0.9 },
+  // corporate slave, plain
+  { h: 1.0, bulk: 1.0 },
+  // characterless lompot, slim and a little tall
+  { h: 1.05, bulk: 0.8 },
+  // baper takay businessman, round
+  { h: 1.0, bulk: 1.25 },
+];
+
+// the points of a drawn body that the gear is hung on
+type Frame = {
+  hx: number;
+  hy: number;
+  shX: number;
+  shY: number;
+  hipY: number;
+  hF: [number, number];
+  hB: [number, number];
+};
+
+// the clothes and props that make every fighter readable at a glance, drawn on top of the body
+function gear(c: CanvasRenderingContext2D, id: number, f: Frame, tick: number) {
+  const { hx, hy, shX, shY, hipY, hF, hB } = f;
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  // a small helper for a filled rectangle
+  const box = (x: number, y: number, w: number, h: number, col: string) => {
+    c.fillStyle = col;
+    c.fillRect(x, y, w, h);
+  };
+  if (id === 0) {
+    // green vest over the torso and a flat cap with a peak
+    limb(c, 0, hipY, shX, shY, 30, "#2f8f3a");
+    limb(c, shX - 8, shY + 6, shX - 8, hipY - 6, 4, "#ffd23f");
+    c.fillStyle = "#1d5d26";
+    c.beginPath();
+    c.ellipse(hx, hy - 12, 24, 11, 0, Math.PI, 0);
+    c.fill();
+    box(hx + 8, hy - 14, 24, 5, "#1d5d26");
+  } else if (id === 1) {
+    // checked lungi tied at the waist, a knotted head cloth
+    c.fillStyle = "#3b6fb6";
+    c.beginPath();
+    c.moveTo(-18, hipY - 4);
+    c.lineTo(22, hipY - 4);
+    c.lineTo(30, hipY + 62);
+    c.lineTo(-26, hipY + 62);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = "#dfe9f7";
+    c.lineWidth = 2;
+    for (let i = -16; i <= 20; i += 12) {
+      c.beginPath();
+      c.moveTo(i, hipY);
+      c.lineTo(i + (i > 0 ? 6 : -4), hipY + 62);
+      c.stroke();
+    }
+    c.fillStyle = "#e9e2d0";
+    c.beginPath();
+    c.ellipse(hx - 2, hy - 14, 22, 9, 0, Math.PI, 0);
+    c.fill();
+    limb(c, hx - 20, hy - 12, hx - 32, hy + 2, 6, "#e9e2d0");
+  } else if (id === 2) {
+    // a checked lungi and the long lathi held in the front hand
+    c.fillStyle = "#8a2b2b";
+    c.beginPath();
+    c.moveTo(-22, hipY - 4);
+    c.lineTo(26, hipY - 4);
+    c.lineTo(36, hipY + 70);
+    c.lineTo(-30, hipY + 70);
+    c.closePath();
+    c.fill();
+    limb(c, hF[0] - 30, hF[1] + 70, hF[0] + 40, hF[1] - 120, 9, "#7a4a1e");
+    limb(c, hF[0] - 30, hF[1] + 70, hF[0] + 40, hF[1] - 120, 3, "#b5803d");
+    // a thick moustache
+    limb(c, hx + 6, hy + 8, hx + 20, hy + 9, 5, "#120a04");
+  } else if (id === 3) {
+    // a full helmet with a dark visor and a delivery bag on the back
+    c.fillStyle = "#d9381e";
+    c.beginPath();
+    c.arc(hx, hy - 2, 27, Math.PI, 0);
+    c.lineTo(hx + 27, hy + 8);
+    c.lineTo(hx - 27, hy + 8);
+    c.closePath();
+    c.fill();
+    box(hx + 2, hy - 8, 26, 12, "#0a0a12");
+    box(shX - 42, shY - 2, 30, 46, "#d9381e");
+    box(shX - 38, shY + 14, 22, 5, "#ffffff");
+  } else if (id === 4) {
+    // a backpack, round glasses and a book in the back hand
+    box(shX - 34, shY - 4, 24, 48, "#2a6f97");
+    box(shX - 30, shY + 22, 16, 10, "#1b4a66");
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(hx + 12, hy - 2, 7, 0, Math.PI * 2);
+    c.stroke();
+    box(hB[0] - 8, hB[1] - 10, 20, 15, "#f2efe6");
+    box(hB[0] - 8, hB[1] - 10, 20, 4, "#b5372b");
+  } else if (id === 5) {
+    // white shirt, a red tie, and a briefcase in the back hand
+    limb(c, 0, hipY, shX, shY, 22, "#eeeeee");
+    c.fillStyle = "#b5121b";
+    c.beginPath();
+    c.moveTo(shX + 6, shY + 2);
+    c.lineTo(shX + 16, shY + 4);
+    c.lineTo(shX + 12, shY + 54);
+    c.lineTo(shX + 6, shY + 60);
+    c.closePath();
+    c.fill();
+    box(hB[0] - 14, hB[1] + 2, 34, 24, "#3b2a1a");
+    box(hB[0] - 4, hB[1] - 2, 14, 5, "#3b2a1a");
+    // tired eyes
+    limb(c, hx + 8, hy - 2, hx + 18, hy, 3, "#120a04");
+  } else if (id === 6) {
+    // swept hair, dark glasses and an open collar
+    c.fillStyle = "#120a04";
+    c.beginPath();
+    c.arc(hx - 2, hy - 8, 24, Math.PI * 1.05, Math.PI * 1.95);
+    c.fill();
+    box(hx + 2, hy - 6, 28, 8, "#050505");
+    limb(c, shX + 2, shY + 2, shX + 12, shY + 22, 4, "#ffffff");
+    limb(c, shX + 2, shY + 2, shX - 6, shY + 22, 4, "#ffffff");
+  } else {
+    // slicked hair, a gold chain, a gold watch and a fat roll of notes in the back hand
+    c.fillStyle = "#120a04";
+    c.beginPath();
+    c.arc(hx, hy - 6, 24, Math.PI * 1.05, Math.PI * 1.95);
+    c.fill();
+    c.strokeStyle = "#ffd23f";
+    c.lineWidth = 4;
+    c.beginPath();
+    c.arc(shX + 4, shY + 8, 16, 0.2, Math.PI - 0.2);
+    c.stroke();
+    box(hB[0] - 10, hB[1] - 8, 22, 14, "#3fae5a");
+    box(hB[0] - 10, hB[1] - 8, 22, 4, "#d8f5dc");
+    c.fillStyle = tick % 24 < 12 ? "#fff6c2" : "#ffd23f";
+    c.fillRect(hF[0] - 7, hF[1] - 6, 14, 6);
+  }
+}
+
 // one fighter, the body is drawn facing right and flipped when the fighter faces left
 function drawFighter(
   c: CanvasRenderingContext2D,
   p: Fighter,
   look: Look,
+  id: number,
   tick: number,
   walking: number,
   won: boolean,
   ghost: boolean,
+  move: Move,
 ) {
+  const build = BUILD[id];
   c.save();
   c.translate(p.x, FLOOR);
-  c.scale(p.face, 1);
+  c.scale(p.face * build.h, build.h);
   // fallen fighters lie down
   if (p.act === "ko") {
     const k = Math.min(1, p.t / 14);
@@ -99,22 +256,40 @@ function drawFighter(
   if (ghost) c.globalAlpha = 0.5;
   const body = look.body;
   // a dark outline under the colour keeps the silhouette readable on any background
-  const draw = (outline: boolean) => {
-    const w = (n: number) => n + (outline ? 7 : 0);
+  const draw = (outline: boolean): Frame => {
+    const w = (n: number) => n * build.bulk + (outline ? 7 : 0);
     const col = outline ? DARK : body;
     // bob while standing
     const bob =
       p.act === "idle" || p.act === "block" ? Math.sin(tick * 0.14) * 3 : 0;
-    // hips lower when blocking or dodging
-    const crouch = p.act === "block" ? 26 : p.act === "dodge" ? 40 : 0;
+    // hips lower when blocking or dodging, a hop crouches too
+    const hopping = p.act === "unique" && move.kind === "hop";
+    const crouch =
+      p.act === "block" ? 26 : p.act === "dodge" || hopping ? 40 : 0;
     const hipY = -112 + crouch + bob;
+    // how far the unique move has come, 0 before it starts, 1 while it can hit
+    const um =
+      p.act === "unique"
+        ? p.t < move.start
+          ? p.t / Math.max(1, move.start)
+          : p.t < move.start + move.active + (move.again ?? 0)
+            ? 1
+            : Math.max(
+                0,
+                1 -
+                  (p.t - move.start - move.active - (move.again ?? 0)) /
+                    Math.max(1, move.rec),
+              )
+        : 0;
     // lean of the torso in pixels at the shoulder
     let lean = 6;
     if (p.act === "punch") lean = 18;
     if (p.act === "kick") lean = -18;
-    if (p.act === "dodge") lean = -40;
+    if (p.act === "dodge" || hopping) lean = -40;
     if (p.act === "hit") lean = -26;
     if (p.act === "block") lean = 12;
+    if (p.act === "unique" && !hopping)
+      lean = 6 + um * (move.kind === "feint" ? 26 : 16);
     const shX = lean;
     const shY = hipY - 84;
     // legs, swing while walking
@@ -126,7 +301,7 @@ function drawFighter(
         p.t < 7 ? p.t / 7 : p.t < 9 ? 1 : Math.max(0, 1 - (p.t - 9) / 11);
       footF = [30 + m * 125, -m * 95];
     }
-    if (p.act === "dodge") footB = [-50, 0];
+    if (p.act === "dodge" || hopping) footB = [-50, 0];
     bent(c, 0, hipY, footB[0], footB[1], 8, w(17), col);
     bent(c, 0, hipY, footF[0], footF[1], -8, w(17), col);
     // torso
@@ -138,6 +313,19 @@ function drawFighter(
       const m =
         p.t < 3 ? p.t / 3 : p.t < 5 ? 1 : Math.max(0, 1 - (p.t - 5) / 6);
       hF = [shX + 44 + m * 78, shY + 22 - m * 8];
+    }
+    if (p.act === "unique") {
+      // strikes reach out, a flinch throws the hand up and forward, a feint wobbles both hands
+      if (move.kind === "strike")
+        hF = [
+          shX + 44 + um * Math.min(140, move.reach * 0.6),
+          shY + 22 - um * 8,
+        ];
+      else if (move.kind === "flinch") hF = [shX + 40 + um * 70, shY - um * 40];
+      else if (move.kind === "feint") {
+        hF = [shX + 50 + Math.sin(tick * 1.4) * 10, shY + 16];
+        hB = [shX + 40 - Math.sin(tick * 1.4) * 10, shY + 24];
+      }
     }
     if (p.act === "block") {
       hF = [shX + 36, shY - 6];
@@ -160,10 +348,13 @@ function drawFighter(
     c.beginPath();
     c.arc(hx, hy, 22 + (outline ? 3.5 : 0), 0, Math.PI * 2);
     c.fill();
-    return { hx, hy };
+    return { hx, hy, shX, shY, hipY, hF, hB };
   };
   draw(true);
-  const { hx, hy } = draw(false);
+  const frame = draw(false);
+  const { hx, hy } = frame;
+  // the clothes and props of this fighter
+  gear(c, id, frame, tick);
   // headband with two tails that flutter behind the head
   const band = look.style === 4 ? "#ffd45a" : look.band;
   const flutter = Math.sin(tick * 0.3) * 6 + (p.act === "idle" ? 0 : 6);
@@ -311,10 +502,15 @@ export function drawFight(
       c,
       p,
       sides[i],
+      g.pick[i],
       g.tick,
       moved[i],
       decided && !!last && last.winner === i,
-      p.act === "dodge" && p.t <= 8,
+      (p.act === "dodge" && p.t <= SPECS[g.pick[i]].dodge.safe) ||
+        (p.act === "unique" &&
+          SPECS[g.pick[i]].unique.kind === "hop" &&
+          p.t <= SPECS[g.pick[i]].unique.active),
+      SPECS[g.pick[i]].unique,
     ),
   );
   // sparks at the place of an impact
@@ -325,7 +521,22 @@ export function drawFight(
     c.translate(f.x, f.y);
     c.globalAlpha = a;
     c.strokeStyle =
-      f.kind === "block" ? "#9ad1ff" : f.kind === "break" ? "#ff5a3c" : INK;
+      f.kind === "block" || f.kind === "gear"
+        ? "#9ad1ff"
+        : f.kind === "break"
+          ? "#ff5a3c"
+          : INK;
+    // a honk is a set of widening rings instead of sparks
+    if (f.kind === "honk") {
+      c.lineWidth = 4;
+      for (let r = 0; r < 3; r++) {
+        c.beginPath();
+        c.arc(0, 0, 14 + f.age * 6 + r * 14, 0, Math.PI * 2);
+        c.stroke();
+      }
+      c.restore();
+      continue;
+    }
     c.lineWidth = f.kind === "whiff" ? 2 : 5;
     const n = f.kind === "whiff" ? 3 : 8;
     for (let i = 0; i < n; i++) {

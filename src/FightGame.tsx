@@ -13,10 +13,13 @@ import {
   RIGHT,
   STANDARD,
   TWISTS,
+  UNIQUE,
   newFight,
   type Fight,
   type Rules,
 } from "../shared/fight";
+// the roster
+import { FIGHTERS } from "../shared/fighters";
 // the lockstep engine, shared with the tests
 import { Lock } from "../shared/lockstep";
 // shapes sent between browser and server
@@ -41,6 +44,7 @@ type Phase =
   | "start"
   | "calling"
   | "queue"
+  | "pick"
   | "sync"
   | "live"
   | "over"
@@ -130,6 +134,12 @@ export default function FightGame({
   // rematch flags
   const [again, setAgain] = useState<"none" | "me" | "them">("none");
   const [copied, setCopied] = useState("");
+  // the fighter this player locked in, null while still choosing
+  const [chosen, setChosen] = useState<number | null>(null);
+  // a fighter the room refused because the other player holds it
+  const [taken, setTaken] = useState<number | null>(null);
+  // the two fighters of the running fight, seat 0 first
+  const [picks, setPicks] = useState<[number, number]>([0, 1]);
   // things the loops need without re-rendering
   const canvas = useRef<HTMLCanvasElement>(null);
   const ws = useRef<WebSocket | null>(null);
@@ -142,6 +152,12 @@ export default function FightGame({
   const timers = useRef<number[]>([]);
   const areaOf = useRef("");
   const beat = useRef(0);
+  // the measured line and the lock in, the ready message goes out once both exist
+  const rtt = useRef<number | null>(null);
+  const choice = useRef<number | null>(null);
+  const readySent = useRef(false);
+  // the current ready sender of the open socket
+  const sendRef = useRef<() => void>(() => {});
   const phaseRef = useRef<Phase>("start");
   // the pad knob position for drawing
   const [knob, setKnob] = useState<{ x: number; dx: number } | null>(null);
@@ -164,14 +180,30 @@ export default function FightGame({
     ws.current = sock;
     // round trip samples for the delay
     const samples: number[] = [];
-    let readySent = false;
+    rtt.current = null;
+    choice.current = null;
+    readySent.current = false;
+    // tells the room the line and the fighter, only once both are known
     const sendReady = () => {
-      if (readySent || sock.readyState !== 1) return;
-      readySent = true;
-      const sorted = [...samples].sort((a, b) => a - b);
-      const rtt = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 200;
-      sock.send(JSON.stringify({ t: "ready", rtt }));
+      if (
+        readySent.current ||
+        sock.readyState !== 1 ||
+        rtt.current === null ||
+        choice.current === null
+      )
+        return;
+      readySent.current = true;
+      sock.send(
+        JSON.stringify({ t: "ready", rtt: rtt.current, pick: choice.current }),
+      );
     };
+    // the line is measured once, a rematch reuses it
+    const measured = () => {
+      const sorted = [...samples].sort((a, b) => a - b);
+      rtt.current = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 200;
+      sendReady();
+    };
+    sendRef.current = sendReady;
     sock.onmessage = (ev) => {
       if (!alive.current) return;
       const m = JSON.parse(String(ev.data));
@@ -179,7 +211,8 @@ export default function FightGame({
         const info = m as Meet & { t: string };
         meetRef.current = info;
         setMeet(info);
-        // measure the line four times
+        setPhase("pick");
+        // measure the line four times while the fighter is being chosen
         for (let i = 0; i < 4; i++)
           later(
             () =>
@@ -187,13 +220,35 @@ export default function FightGame({
               sock.send(JSON.stringify({ t: "ping", c: performance.now() })),
             i * 120,
           );
-        later(sendReady, 900);
+        later(measured, 900);
       } else if (m.t === "pong") {
         samples.push(performance.now() - Number(m.c));
-        if (samples.length >= 4) sendReady();
+      } else if (m.t === "clash") {
+        // the other player holds that fighter, choose again
+        setTaken(Number(m.pick));
+        setChosen(null);
+        choice.current = null;
+        readySent.current = false;
+        setPhase("pick");
+      } else if (m.t === "repick") {
+        // a rematch starts with a new secret pick
+        setTaken(null);
+        setChosen(null);
+        choice.current = null;
+        readySent.current = false;
+        setAgain("none");
+        setOver(null);
+        lock.current = null;
+        setPhase("pick");
       } else if (m.t === "go") {
         // the fight starts, both sides begin at about the same time and any difference is absorbed by waiting
-        lock.current = new Lock(rulesOf(m.rules), m.d, meetRef.current!.seat);
+        setPicks(m.picks);
+        lock.current = new Lock(
+          rulesOf(m.rules),
+          m.picks,
+          m.d,
+          meetRef.current!.seat,
+        );
         fx.current = [];
         setAgain("none");
         setOver(null);
@@ -371,7 +426,14 @@ export default function FightGame({
         // the last picture stays under the result card
       } else {
         // nothing to show yet, an empty stage
-        drawFight(c, newFight(), [dummy, dummy], [], [0, 0], -1);
+        drawFight(
+          c,
+          newFight(STANDARD, [0, 1]),
+          [dummy, dummy],
+          [],
+          [0, 0],
+          -1,
+        );
         acc = 0;
       }
     };
@@ -408,6 +470,7 @@ export default function FightGame({
       if (e.code === "KeyK") return KICK;
       if (e.code === "KeyL") return BLOCK;
       if (e.code === "Semicolon") return DODGE;
+      if (e.code === "KeyU") return UNIQUE;
       return 0;
     };
     const dn = (e: KeyboardEvent) => {
@@ -461,6 +524,14 @@ export default function FightGame({
     press(LEFT | RIGHT, false);
   };
 
+  // locks in a fighter, the room keeps it secret until both are in
+  const choose = (n: number) => {
+    setTaken(null);
+    setChosen(n);
+    choice.current = n;
+    sendRef.current();
+  };
+
   // asks the other fighter for a rematch
   const rematch = () => {
     ws.current?.send(JSON.stringify({ t: "rematch" }));
@@ -501,6 +572,7 @@ export default function FightGame({
         {(phase === "start" ||
           phase === "calling" ||
           phase === "queue" ||
+          phase === "pick" ||
           phase === "sync" ||
           phase === "error") && (
           <button
@@ -523,6 +595,53 @@ export default function FightGame({
             <p className="panel rounded-xl px-4 py-3">
               {t("findingOpponent", { n: wait })}
             </p>
+          )}
+          {phase === "pick" && (
+            <div className="panel max-h-full w-full max-w-3xl overflow-y-auto rounded-xl p-3">
+              {meet && (
+                <p className="font-title text-lg font-bold tracking-wider">
+                  {t("versus", { a: meet.me.nick, b: meet.foe.nick })}
+                </p>
+              )}
+              {meet && TWISTS.some((w) => w.id === meet.rules) && (
+                <p className="text-xs text-er-amber">
+                  {t("twistToday", { n: t(`tw_${meet.rules}` as Key) })}
+                </p>
+              )}
+              <p className="mt-1 text-sm">
+                {chosen === null ? t("pickFighter") : t("pickLocked")}
+              </p>
+              {taken !== null && chosen === null && (
+                <p className="text-xs text-er-amber">{t("pickTaken")}</p>
+              )}
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {FIGHTERS.map((f, n) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    disabled={chosen !== null || taken === n}
+                    onClick={() => choose(n)}
+                    className={`btn rounded-lg p-2 text-left text-xs disabled:opacity-40 ${chosen === n ? "ring-2 ring-er-gold" : ""}`}
+                  >
+                    <span className="block font-title text-sm font-bold tracking-wider">
+                      {t(`f_${f.id}` as Key)}
+                    </span>
+                    <span className="block text-er-amber">
+                      {t("statSpeed")} {f.stats.speed} · {t("statDamage")}{" "}
+                      {f.stats.damage} · {t("statReach")} {f.stats.reach} ·{" "}
+                      {t("statBlock")} {f.stats.block} · {t("statDodge")}{" "}
+                      {f.stats.dodge}
+                    </span>
+                    <span className="block">
+                      {t(`u_${f.unique}` as Key)}: {t(`ud_${f.unique}` as Key)}
+                    </span>
+                    <span className="block">
+                      {t(`p_${f.perk}` as Key)}: {t(`pd_${f.perk}` as Key)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
           {phase === "sync" && (
             <div className="panel rounded-xl px-4 py-3">
@@ -718,11 +837,17 @@ export default function FightGame({
             </span>
           </div>
           {/* the four buttons */}
-          <div className="grid grid-cols-2 place-items-center gap-1 landscape:grid-cols-4">
+          <div className="grid grid-cols-2 place-items-center gap-1 landscape:grid-cols-5">
             <Btn bit={PUNCH} label={t("btnPunch")} down={down} press={press} />
             <Btn bit={KICK} label={t("btnKick")} down={down} press={press} />
             <Btn bit={BLOCK} label={t("btnBlock")} down={down} press={press} />
             <Btn bit={DODGE} label={t("btnDodge")} down={down} press={press} />
+            <Btn
+              bit={UNIQUE}
+              label={t(`u_${FIGHTERS[picks[mine]].unique}` as Key)}
+              down={down}
+              press={press}
+            />
           </div>
         </div>
       )}

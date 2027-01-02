@@ -1,5 +1,8 @@
 // the live fight, a best of three between two fighters, the browsers and the match room run this same code step by step
 
+// the numbers of every fighter
+import { SPECS, type Move, type Spec } from "./fighters";
+
 // one step lasts 20 milliseconds, 50 steps a second
 export const TICK_MS = 20;
 // the stage is 1000 units wide, the screen only scales it
@@ -8,7 +11,7 @@ export const STAGE = 1000;
 export const HP = 1000;
 // steps in a round, 30 seconds
 export const ROUND_TICKS = 1500;
-// steps of the "round n" intro and of the pause after a knockout
+// steps of the round intro and of the pause after a knockout
 export const INTRO_TICKS = 90;
 export const KO_TICKS = 100;
 // rounds in a fight
@@ -23,8 +26,9 @@ export const PUNCH = 4;
 export const KICK = 8;
 export const BLOCK = 16;
 export const DODGE = 32;
+export const UNIQUE = 64;
 // every bit that exists, anything else in a message is refused
-export const ALL_BITS = 63;
+export const ALL_BITS = 127;
 
 // the rules of a fight, the daily twist changes some of them, damage is in percent
 export type Rules = {
@@ -57,43 +61,42 @@ export const TWISTS: { id: string; rules: Rules }[] = [
 export const twistOf = (day: number) =>
   TWISTS[((day % TWISTS.length) + TWISTS.length) % TWISTS.length];
 
-// the moves, startup then active then recovery steps, damage before the rules, reach in stage units and how far the hit pushes
-const MOVES = {
-  punch: {
-    start: 3,
-    active: 2,
-    rec: 6,
-    dmg: 70,
-    reach: 105,
-    push: 14,
-    stun: 10,
-  },
-  kick: {
-    start: 7,
-    active: 2,
-    rec: 11,
-    dmg: 120,
-    reach: 135,
-    push: 30,
-    stun: 14,
-  },
-} as const;
-// the dodge, invincible steps, steps in total and the distance it slides
-const DODGE_MOVE = { start: 1, safe: 8, total: 20, slide: 9 };
-// a block needs two steps to come up and takes this share of a punch
+// a block needs two steps to come up
 const GUARD_UP = 2;
-const BLOCKED_PCT = 20;
 // a broken guard leaves the blocker helpless this long
 const BREAK_STUN = 16;
-// the attacker of a blocked punch is stuck a little longer
+// the attacker of a blocked hit is stuck a little longer
 const BLOCKED_LAG = 5;
 // the closest two fighters can stand
 const MIN_SEP = 70;
 // the walls
 const WALL = 40;
+// below this life the low life perks wake up
+const LOW_HP = 300;
+// life the hard shell perk takes off every hit
+const SHELL = 5;
+// chance in percent that a hit on the swaying fighter glances off
+const SWAY_PCT = 20;
+// steps a slowed fighter stays slow and steps before the slowing can happen again
+const SLOW_TICKS = 100;
+const BOOK_COOL = 400;
+// steps a fighter who blocked a feint cannot raise a guard
+const NO_BLOCK_TICKS = 45;
+// steps the counter after a feint stays ready
+const AMP_TICKS = 60;
+// impenetrable blocks the gear perk gives at the start of a round
+const GEAR_CHARGES = 2;
 
 // what a fighter is doing
-export type Act = "idle" | "punch" | "kick" | "block" | "dodge" | "hit" | "ko";
+export type Act =
+  | "idle"
+  | "punch"
+  | "kick"
+  | "unique"
+  | "block"
+  | "dodge"
+  | "hit"
+  | "ko";
 
 // one fighter
 export type Fighter = {
@@ -106,17 +109,31 @@ export type Fighter = {
   t: number;
   // buttons of the step before, an attack needs a fresh press
   prev: number;
-  // true once the current attack has landed so it cannot hit twice
-  landed: boolean;
+  // which hits of the current attack already landed, one bit per hit
+  landed: number;
   // steps left in a stun
   stun: number;
   // which way the fighter looks, 1 right, -1 left
   face: 1 | -1;
+  // steps until the unique move can be used again
+  ucool: number;
+  // steps left of being slowed
+  slow: number;
+  // steps left of not being able to block
+  noBlock: number;
+  // steps left of a ready counter, the next hit does double
+  amp: number;
+  // steps until the book smart perk can slow someone again
+  bookCool: number;
+  // impenetrable blocks left
+  gear: number;
 };
 
 // the whole fight
 export type Fight = {
   rules: Rules;
+  // which fighter each seat plays, numbers from the roster
+  pick: [number, number];
   tick: number;
   // intro, fight, ko, over
   phase: "intro" | "fight" | "ko" | "over";
@@ -136,26 +153,33 @@ export type Fight = {
 };
 
 // a fighter standing at the start of a round
-const fresh = (x: number, face: 1 | -1): Fighter => ({
+const fresh = (x: number, face: 1 | -1, sp: Spec): Fighter => ({
   x,
   hp: HP,
   act: "idle",
   t: 0,
   prev: 0,
-  landed: false,
+  landed: 0,
   stun: 0,
   face,
+  ucool: 0,
+  slow: 0,
+  noBlock: 0,
+  amp: 0,
+  bookCool: 0,
+  gear: sp.perk === "gear" ? GEAR_CHARGES : 0,
 });
 
-// the start of a fight
-export function newFight(rules: Rules = STANDARD): Fight {
+// the start of a fight, the picks must be two different roster numbers
+export function newFight(rules: Rules, picks: [number, number]): Fight {
   return {
     rules,
+    pick: picks,
     tick: 0,
     phase: "intro",
     clock: 0,
     round: 0,
-    f: [fresh(330, 1), fresh(670, -1)],
+    f: [fresh(330, 1, SPECS[picks[0]]), fresh(670, -1, SPECS[picks[1]])],
     wins: [0, 0],
     log: [],
     winner: -1,
@@ -172,12 +196,46 @@ function walk(a: Fighter, dir: number, speed: number) {
   a.x = Math.min(STAGE - WALL, Math.max(WALL, a.x + dir * speed));
 }
 
-// the attack a fighter is in the active frames of, or null
-function strike(a: Fighter): keyof typeof MOVES | null {
-  if (a.act !== "punch" && a.act !== "kick") return null;
-  const m = MOVES[a.act];
-  return a.t >= m.start && a.t < m.start + m.active && !a.landed ? a.act : null;
+// the move a fighter is in the middle of, null for anything that is not a move
+function moveOf(a: Fighter, sp: Spec): Move | null {
+  if (a.act === "punch") return sp.punch;
+  if (a.act === "kick") return sp.kick;
+  if (a.act === "unique") return sp.unique;
+  return null;
 }
+
+// steps a move takes from start to finish, a slowed fighter recovers half again as slowly
+const duration = (m: Move, slowed: boolean) =>
+  m.start + (m.again ?? 0) + m.active + Math.ceil(m.rec * (slowed ? 1.5 : 1));
+
+// the number of the hit a move can land right now, or -1 when none is live
+function liveHit(a: Fighter, m: Move): number {
+  // a double hit has a second window after the first
+  for (let k = 0; k < (m.again ? 2 : 1); k++) {
+    const from = m.start + k * (m.again ?? 0);
+    if (a.t >= from && a.t < from + m.active && !(a.landed & (1 << k)))
+      return k;
+  }
+  return -1;
+}
+
+// true while a fighter cannot be hit because of a dodge or a hop
+function untouchable(a: Fighter, sp: Spec): boolean {
+  if (a.act === "dodge") return a.t <= sp.dodge.safe;
+  if (a.act === "unique" && sp.unique.kind === "hop")
+    return a.t <= sp.unique.active;
+  return false;
+}
+
+// the same roll on every screen and on the server, it only depends on the step and the seat
+const glance = (tick: number, seat: number) =>
+  (Math.imul(tick * 2 + seat + 1, 2654435761) >>> 0) % 100 < SWAY_PCT;
+
+// what a hit did to its target
+type Hit = {
+  move: Move;
+  mode: "hit" | "blocked" | "broken" | "gear";
+};
 
 // moves the fight forward one step, m0 and m1 are the buttons of the two fighters
 export function step(g: Fight, m0: number, m1: number): void {
@@ -210,24 +268,40 @@ export function step(g: Fight, m0: number, m1: number): void {
   g.f.forEach((p, i) => {
     const m = masks[i];
     const foe = g.f[1 - i];
+    const sp = SPECS[g.pick[i]];
     // always look at the opponent
     p.face = foe.x >= p.x ? 1 : -1;
+    // the timers of effects and cooldowns run down
+    if (p.ucool > 0) p.ucool--;
+    if (p.slow > 0) p.slow--;
+    if (p.noBlock > 0) p.noBlock--;
+    if (p.amp > 0) p.amp--;
+    if (p.bookCool > 0) p.bookCool--;
+    // the direction held on the pad
+    const held = (m & RIGHT ? 1 : 0) - (m & LEFT ? 1 : 0);
+    // an escape goes away from the foe, the tricky fighter may steer it
+    const escape = sp.perk === "tricky" && held ? held : -p.face;
     // timers of the action in progress
+    const mv = moveOf(p, sp);
     if (p.stun > 0) {
       p.stun--;
       if (p.stun === 0 && p.act === "hit") p.act = "idle";
-    } else if (p.act === "punch" || p.act === "kick") {
+    } else if (mv) {
       p.t++;
-      const mv = MOVES[p.act];
-      if (p.t >= mv.start + mv.active + mv.rec) {
+      // a lunge carries the fighter along, forward for a strike and backward for a hop
+      if (mv.lunge) {
+        if (mv.kind === "hop" && p.t <= mv.active) walk(p, escape, mv.lunge);
+        if (mv.kind === "strike" && p.t <= mv.start) walk(p, p.face, mv.lunge);
+      }
+      if (p.t >= duration(mv, p.slow > 0)) {
         p.act = "idle";
         p.t = 0;
       }
     } else if (p.act === "dodge") {
       p.t++;
       // slides away from the opponent while it lasts
-      if (p.t <= DODGE_MOVE.safe) walk(p, -p.face, DODGE_MOVE.slide);
-      if (p.t >= DODGE_MOVE.total) {
+      if (p.t <= sp.dodge.safe) walk(p, escape, sp.dodge.slide);
+      if (p.t >= sp.dodge.total) {
         p.act = "idle";
         p.t = 0;
       }
@@ -235,18 +309,25 @@ export function step(g: Fight, m0: number, m1: number): void {
     // free fighters may begin something new
     if (free(p)) {
       const press = m & ~p.prev;
+      // a ready counter skips the first steps of the next attack
+      const jump = p.amp > 0 ? 2 : 0;
       if (r.dodge && press & DODGE) {
         p.act = "dodge";
         p.t = 0;
+      } else if (press & UNIQUE && p.ucool === 0) {
+        p.act = "unique";
+        p.t = 0;
+        p.landed = 0;
+        p.ucool = sp.unique.cool;
       } else if (r.kick && press & KICK) {
         p.act = "kick";
-        p.t = 0;
-        p.landed = false;
+        p.t = jump;
+        p.landed = 0;
       } else if (r.punch && press & PUNCH) {
         p.act = "punch";
-        p.t = 0;
-        p.landed = false;
-      } else if (m & BLOCK) {
+        p.t = jump;
+        p.landed = 0;
+      } else if (m & BLOCK && p.noBlock === 0) {
         // holding the button raises the guard, the guard counts its steps
         if (p.act !== "block") {
           p.act = "block";
@@ -259,8 +340,16 @@ export function step(g: Fight, m0: number, m1: number): void {
           p.act = "idle";
           p.t = 0;
         }
-        const dir = (m & RIGHT ? 1 : 0) - (m & LEFT ? 1 : 0);
-        if (dir) walk(p, dir, r.walk);
+        if (held) {
+          // the speed of the fighter, scaled by the daily rules
+          let speed = Math.round((sp.walk * r.walk) / 6);
+          // the reckless perk adds a third when life is low
+          if (sp.perk === "reckless" && p.hp < LOW_HP)
+            speed = Math.round((speed * 4) / 3);
+          // a slowed fighter walks at half speed
+          if (p.slow > 0) speed = Math.floor(speed / 2);
+          walk(p, held, speed);
+        }
       }
     }
   });
@@ -275,35 +364,73 @@ export function step(g: Fight, m0: number, m1: number): void {
     left.x = right.x - MIN_SEP;
   }
   // hits are worked out for both sides from the same picture, so the order never matters
-  const hitOn: (null | {
-    move: keyof typeof MOVES;
-    mode: "hit" | "blocked" | "broken";
-  })[] = [null, null];
+  const hitOn: (Hit | null)[] = [null, null];
   g.f.forEach((p, i) => {
-    const move = strike(p);
-    if (!move) return;
+    const mv = moveOf(p, SPECS[g.pick[i]]);
+    if (!mv || mv.kind === "hop") return;
+    const k = liveHit(p, mv);
+    if (k < 0) return;
     const foe = g.f[1 - i];
     // out of reach
-    if (Math.abs(foe.x - p.x) > MOVES[move].reach) return;
+    if (Math.abs(foe.x - p.x) > mv.reach) return;
+    // a raised guard, a guard that is still coming up does not count
+    const guarded = foe.act === "block" && foe.t >= GUARD_UP;
+    // a feint only works on a foe who blocks
+    if (mv.kind === "feint" && !guarded) return;
     // a dodge in its safe steps takes no hit at all
-    if (foe.act === "dodge" && foe.t <= DODGE_MOVE.safe) {
+    if (untouchable(foe, SPECS[g.pick[1 - i]])) {
       g.ev.push("whiff");
       return;
     }
-    // a raised guard stops a punch almost completely and breaks under a kick
-    if (foe.act === "block" && foe.t >= GUARD_UP)
-      hitOn[1 - i] = { move, mode: move === "kick" ? "broken" : "blocked" };
-    else hitOn[1 - i] = { move, mode: "hit" };
-    p.landed = true;
+    let mode: Hit["mode"] = "hit";
+    if (guarded) {
+      // an impenetrable block cancels anything, otherwise only strikes are stopped
+      if (foe.gear > 0) mode = "gear";
+      else if (mv.kind === "strike") mode = mv.breaks ? "broken" : "blocked";
+    }
+    hitOn[1 - i] = { move: mv, mode };
+    p.landed |= 1 << k;
   });
   hitOn.forEach((h, i) => {
     if (!h) return;
     const target = g.f[i];
     const attacker = g.f[1 - i];
-    const mv = MOVES[h.move];
+    const ts = SPECS[g.pick[i]];
+    const as = SPECS[g.pick[1 - i]];
+    const mv = h.move;
+    // the gear perk eats the hit and the attacker is stuck for a moment
+    if (h.mode === "gear") {
+      target.gear--;
+      attacker.stun = BLOCKED_LAG;
+      g.ev.push("gear");
+      return;
+    }
+    // a flinch freezes the target, a feint breaks its guard and arms the counter
+    if (mv.kind === "flinch" || mv.kind === "feint") {
+      target.act = "hit";
+      target.t = 0;
+      target.stun = mv.stun;
+      if (mv.kind === "feint") {
+        target.noBlock = NO_BLOCK_TICKS;
+        attacker.amp = AMP_TICKS;
+      }
+      g.ev.push(mv.kind === "feint" ? "feint" : "honk");
+      return;
+    }
     // damage in whole points, scaled by the rules and the guard
-    let dmg = Math.floor((mv.dmg * r.dmg) / 100);
-    if (h.mode === "blocked") dmg = Math.floor((dmg * BLOCKED_PCT) / 100);
+    let dmg = Math.floor((mv.dmg * g.rules.dmg) / 100);
+    // a ready counter doubles the hit and is used up
+    if (attacker.amp > 0) {
+      dmg *= 2;
+      attacker.amp = 0;
+    }
+    if (h.mode === "blocked") dmg = Math.floor((dmg * ts.blockedPct) / 100);
+    if (h.mode === "broken") dmg = Math.floor((dmg * ts.brokenPct) / 100);
+    // the perks of the target
+    if (ts.perk === "sway" && glance(g.tick, i)) dmg = Math.floor(dmg / 2);
+    if (ts.perk === "tired" && target.hp < LOW_HP)
+      dmg = Math.floor((dmg * 3) / 4);
+    if (ts.perk === "shell" && dmg > 0) dmg = Math.max(1, dmg - SHELL);
     target.hp = Math.max(0, target.hp - dmg);
     // the push sends the target away from the attacker
     walk(target, attacker.face, h.mode === "blocked" ? mv.push / 2 : mv.push);
@@ -317,6 +444,11 @@ export function step(g: Fight, m0: number, m1: number): void {
       target.t = 0;
       target.stun = h.mode === "broken" ? BREAK_STUN : mv.stun;
       g.ev.push(h.mode === "broken" ? "break" : "hit");
+      // the book smart perk slows the target for a while
+      if (as.perk === "book" && dmg > 0 && attacker.bookCool === 0) {
+        target.slow = SLOW_TICKS;
+        attacker.bookCool = BOOK_COOL;
+      }
     }
   });
   // remember the buttons for the next step
@@ -336,7 +468,11 @@ function endRound(g: Fight) {
   g.log.push({ winner, hp: [a.hp, b.hp] });
   // a fighter with no life falls
   for (const p of g.f)
-    if (p.hp === 0) ((p.act = "ko"), (p.t = 0), (p.stun = 0));
+    if (p.hp === 0) {
+      p.act = "ko";
+      p.t = 0;
+      p.stun = 0;
+    }
   g.phase = "ko";
   g.clock = 0;
   g.ev.push("ko");
@@ -351,7 +487,7 @@ function next(g: Fight) {
     g.ev.push("over");
     return;
   }
-  g.f = [fresh(330, 1), fresh(670, -1)];
+  g.f = [fresh(330, 1, SPECS[g.pick[0]]), fresh(670, -1, SPECS[g.pick[1]])];
   g.phase = "intro";
   g.clock = 0;
   g.ev.push("round");
@@ -373,13 +509,14 @@ export type Change = [0 | 1, number, number];
 // plays a whole recorded fight and returns it, null when the record is not valid, used for replays
 export function replay(
   rules: Rules,
+  picks: [number, number],
   log: unknown,
   maxTicks = 20_000,
 ): Fight | null {
   if (!Array.isArray(log) || log.length > 4000) return null;
   // per seat queues of changes
   const q: [number, number][][] = [[], []];
-  let last = [-1, -1];
+  const last = [-1, -1];
   for (const c of log) {
     if (!Array.isArray(c) || c.length !== 3) return null;
     const [s, t, m] = c;
@@ -396,7 +533,7 @@ export function replay(
     last[s] = t;
     q[s].push([t, m]);
   }
-  const g = newFight(rules);
+  const g = newFight(rules, picks);
   const cur = [0, 0];
   const at = [0, 0];
   while (g.phase !== "over" && g.tick < maxTicks) {
@@ -410,11 +547,15 @@ export function replay(
 }
 
 // a recorded fight played one step at a time, for the replay page
-export function tape(rules: Rules, log: [number, number, number][]) {
+export function tape(
+  rules: Rules,
+  picks: [number, number],
+  log: [number, number, number][],
+) {
   // per seat queues of changes
   const q: [number, number][][] = [[], []];
   for (const [s, t, m] of log) q[s === 1 ? 1 : 0].push([t, m]);
-  const g = newFight(rules);
+  const g = newFight(rules, picks);
   const cur = [0, 0];
   return {
     g,

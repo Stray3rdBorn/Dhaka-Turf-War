@@ -15,6 +15,8 @@ import {
   type Fight,
   type Rules,
 } from "../shared/fight";
+// the roster size check
+import { FIGHTER_COUNT } from "../shared/fighters";
 // the database object, only its type is needed here
 import type { World } from "./World";
 
@@ -42,6 +44,8 @@ export type Seat = {
 // what the object remembers while a fight runs, it is only in memory because a fight keeps the object awake anyway
 type Run = {
   g: Fight;
+  // the two fighters, kept for the replay
+  picks: [number, number];
   // delay in steps between a press and its effect, the same for both sides
   d: number;
   // when the fight began on the server clock
@@ -85,6 +89,8 @@ export class Match extends DurableObject<Env> {
   private again = new Set<number>();
   // the round trip times the fighters reported
   private rtt: Record<number, number> = {};
+  // the fighters each seat picked, kept secret until both are in
+  private pick: Record<number, number> = {};
 
   // the database object
   private get world() {
@@ -176,6 +182,9 @@ export class Match extends DurableObject<Env> {
   private begin(): void {
     // both have to report
     if (this.rtt[0] === undefined || this.rtt[1] === undefined) return;
+    // and both have to have picked
+    if (this.pick[0] === undefined || this.pick[1] === undefined) return;
+    const picks: [number, number] = [this.pick[0], this.pick[1]];
     // delay from the slower line plus the time between two messages
     const oneWay = (this.rtt[0] + this.rtt[1]) / 2;
     const d = Math.min(
@@ -186,7 +195,8 @@ export class Match extends DurableObject<Env> {
     const rules = seats[0]?.rules ?? "standard";
     const now = Date.now();
     this.run = {
-      g: newFight(rulesOf(rules)),
+      g: newFight(rulesOf(rules), picks),
+      picks,
       d,
       t0: now,
       front: [d, d],
@@ -201,7 +211,7 @@ export class Match extends DurableObject<Env> {
     for (const w of this.ctx.getWebSockets()) {
       const s = w.deserializeAttachment() as Seat;
       w.serializeAttachment({ ...s, live: true });
-      this.send(w, { t: "go", d, rules });
+      this.send(w, { t: "go", d, rules, picks });
     }
     // the quiet check runs every two seconds from now on
     void this.ctx.storage.setAlarm(now + 2000);
@@ -229,8 +239,16 @@ export class Match extends DurableObject<Env> {
       // the reported round trip, kept inside sane limits
       const rtt = Number(m.rtt);
       if (!Number.isFinite(rtt)) return;
+      // the fighter, a whole number from the roster
+      const pick = Number(m.pick);
+      if (!Number.isInteger(pick) || pick < 0 || pick >= FIGHTER_COUNT) return;
+      if (this.run) return;
+      // the same fighter twice is refused, the later one has to choose again
+      if (this.pick[1 - me.seat] === pick)
+        return this.send(ws, { t: "clash", pick });
       this.rtt[me.seat] = Math.min(1500, Math.max(10, rtt));
-      if (!this.run) this.begin();
+      this.pick[me.seat] = pick;
+      this.begin();
       return;
     }
     if (m.t === "rematch") return void this.rematch(me);
@@ -340,6 +358,7 @@ export class Match extends DurableObject<Env> {
       out = await this.world.fightDone(fight, {
         winner,
         forfeit,
+        picks: run.picks,
         wins: g.wins,
         hp: winnerHpPct(g),
         log: run.log,
@@ -371,13 +390,15 @@ export class Match extends DurableObject<Env> {
     // a fresh fight row for the same two players
     const id = await this.world.rematch(me.fight);
     if (id === null) return void this.send(this.sock(me.seat), { t: "gone" });
-    // the new row goes onto both seats, the line is already measured so the fight starts right away
-    for (const w of this.ctx.getWebSockets())
+    // the new row goes onto both seats, the line is already measured so only the new picks are missing
+    for (const w of this.ctx.getWebSockets()) {
       w.serializeAttachment({
         ...(w.deserializeAttachment() as Seat),
         fight: id,
       });
-    this.begin();
+      this.send(w, { t: "repick" });
+    }
+    this.pick = {};
   }
 
   // a fighter left
@@ -387,6 +408,7 @@ export class Match extends DurableObject<Env> {
     else if (!this.run) {
       // before the start a leaver cancels the meeting
       this.rtt = {};
+      this.pick = {};
       this.again.clear();
     }
   }

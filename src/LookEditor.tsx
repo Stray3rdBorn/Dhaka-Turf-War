@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 // look data and the fight picture
 import { STYLE_IDS, STYLE_UNLOCK, isColour } from "../shared/look";
-import { newFight } from "../shared/fight";
+import { STANDARD, newFight } from "../shared/fight";
 import { VIEW_H, VIEW_W, drawFight } from "./fightDraw";
 // shapes and helpers
 import type { FighterInfo } from "../shared/api";
@@ -41,7 +41,7 @@ export default function LookEditor() {
     if (!cv) return;
     const c = cv.getContext("2d")!;
     c.setTransform(cv.width / VIEW_W, 0, 0, cv.height / VIEW_H, 0, 0);
-    const g = newFight();
+    const g = newFight(STANDARD, [0, 1]);
     g.phase = "fight";
     g.f[0].x = 330;
     g.f[1].x = 760;

@@ -42,7 +42,7 @@ export default function ReplayView({
     const c = cv.getContext("2d")!;
     c.setTransform(cv.width / VIEW_W, 0, 0, cv.height / VIEW_H, 0, 0);
     const rules = TWISTS.find((w) => w.id === data.rules)?.rules ?? STANDARD;
-    const player = tape(rules, data.log);
+    const player = tape(rules, data.picks, data.log);
     const sides = data.players as [Side, Side];
     const fx: Fx[] = [];
     const moved: [number, number] = [0, 0];
